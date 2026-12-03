@@ -5,11 +5,17 @@
 
 .admin-shell__sidebar {
   background-color: var(--surface-sidebar);
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(99, 102, 241, 0.16), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.12), transparent 38%);
   border-right: 1px solid var(--border-sidebar);
 }
 
 .admin-shell__mobile-drawer {
   background-color: var(--surface-sidebar);
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(99, 102, 241, 0.16), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.12), transparent 38%);
 }
 
 .admin-shell__backdrop {
@@ -110,4 +116,26 @@
 
 .admin-shell__avatar-fallback {
   background: var(--accent-gradient);
+}
+
+.admin-shell__nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+}
+
+.admin-shell__active-pill {
+  box-shadow:
+    inset 3px 0 0 #38bdf8,
+    0 8px 20px -8px rgba(99, 102, 241, 0.45);
+}
+
+.admin-shell__section-toggle:hover .admin-shell__section-label {
+  color: var(--text-sidebar);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell__nav-link,
+  .admin-shell__collapse-btn {
+    transition: none !important;
+  }
 }

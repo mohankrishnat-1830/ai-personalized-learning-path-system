@@ -117,9 +117,16 @@ def ensure_indexes(database: Database) -> None:
 
     # Phase 4: Coding Lab & Mock Tests
     _ensure_index(database.coding_problems, [("topic", ASCENDING), ("difficulty", ASCENDING)], name="idx_coding_topic_diff")
+    _ensure_index(database.coding_problems, [("course_id", ASCENDING), ("module_id", ASCENDING)], name="idx_coding_course_module")
     _ensure_index(database.coding_submissions, [("user_id", ASCENDING), ("problem_id", ASCENDING), ("created_at", DESCENDING)], name="idx_code_sub_user")
     _ensure_index(database.mock_tests, [("model_type", ASCENDING), ("created_at", DESCENDING)], name="idx_mock_model")
     _ensure_index(database.mock_test_attempts, [("user_id", ASCENDING), ("mock_test_id", ASCENDING), ("created_at", DESCENDING)], name="idx_mock_att_user")
+    _ensure_index(
+        database.course_completion_assignments,
+        [("user_id", ASCENDING), ("course_id", ASCENDING)],
+        unique=True,
+        name="idx_course_assign_user_course",
+    )
 
     # Phase 5: AI Interview
     _ensure_index(database.interview_questions, [("category", ASCENDING)], name="idx_interview_cat")

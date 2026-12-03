@@ -18,11 +18,13 @@ export interface Course {
   skills?: string[];
   duration_hours?: number;
   cover_image_url?: string;
+  banner_theme?: string;
   is_published: boolean;
   is_demo?: boolean;
   modules_count?: number;
   topics_count?: number;
   quizzes_count?: number;
+  coding_labs_count?: number;
   is_enrolled?: boolean;
   progress_percentage?: number;
   created_at: string;
@@ -41,6 +43,7 @@ export interface CourseModule {
   topic_count?: number;
   completed_topics_count?: number;
   module_quiz?: Quiz | null;
+  module_coding_labs?: CodingProblem[];
   is_completed?: boolean;
 }
 
@@ -146,6 +149,19 @@ export interface CourseCompletionEligibility {
   } | null;
 }
 
+export interface CourseCompletionAssignment {
+  id?: string;
+  course_id: string;
+  course_title: string;
+  assigned_coding_problem_id?: string | null;
+  assigned_coding_problem_title?: string;
+  assigned_coding_problem_ids?: string[];
+  assigned_mock_test_id?: string | null;
+  assigned_mock_test_title?: string;
+  assigned_interview_trigger_id?: string | null;
+  status: string;
+}
+
 export interface CourseDetailData {
   course: Course;
   modules?: CourseModule[];
@@ -160,6 +176,7 @@ export interface CourseDetailData {
     course_title: string;
     status: string;
   } | null;
+  completion_assignment?: CourseCompletionAssignment | null;
   completion_eligibility?: CourseCompletionEligibility;
   enrollment: {
     _id?: string;
@@ -175,6 +192,7 @@ export interface CourseDetailData {
     video_completed_topic_ids?: string[];
     quiz_completed_topic_ids?: string[];
     coding_completed_topic_ids?: string[];
+    passed_coding_problem_ids?: string[];
     video_watch_progress?: Record<string, number>;
     max_video_speed?: number;
     time_spent_minutes: number;
@@ -186,6 +204,7 @@ export interface ProgressHistoryItem {
   title: string;
   category: string;
   difficulty: string;
+  banner_theme?: string;
   progress_percentage: number;
   status: string;
   completed_topics_count: number;

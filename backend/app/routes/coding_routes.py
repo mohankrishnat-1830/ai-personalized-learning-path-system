@@ -1028,7 +1028,9 @@ def list_coding_problems():
     topic = request.args.get("topic", "").strip()
     difficulty = request.args.get("difficulty", "").strip()
     course_id = request.args.get("course_id", "").strip()
+    module_id = request.args.get("module_id", "").strip()
     topic_id = request.args.get("topic_id", "").strip()
+    scope = request.args.get("scope", "").strip().lower()
     problem_mode = request.args.get("problem_mode", "").strip().lower()
 
     if topic and topic.lower() != "all":
@@ -1041,22 +1043,33 @@ def list_coding_problems():
         coid = parse_object_id(course_id)
         if coid:
             query["course_id"] = coid
+    if module_id:
+        moid = parse_object_id(module_id)
+        if moid:
+            query["module_id"] = moid
     if topic_id:
         toid = parse_object_id(topic_id)
         if toid:
             query["topic_id"] = toid
+    if scope in ("topic", "module"):
+        query["scope"] = scope
 
     courses_by_id = {
         str(c["_id"]): c.get("title", "")
         for c in db.courses.find({}, {"title": 1})
     }
+    modules_by_id = {
+        str(m["_id"]): m.get("title", "")
+        for m in db.modules.find({}, {"title": 1})
+    }
     topics_by_id = {
         str(t["_id"]): {
             "title": t.get("title", ""),
             "course_id": str(t.get("course_id") or ""),
+            "module_id": str(t.get("module_id") or ""),
             "order": int(t.get("order") or 999),
         }
-        for t in db.topics.find({}, {"title": 1, "course_id": 1, "order": 1})
+        for t in db.topics.find({}, {"title": 1, "course_id": 1, "module_id": 1, "order": 1})
     }
 
     problems = []
@@ -1066,11 +1079,15 @@ def list_coding_problems():
             s["test_cases"] = [tc for tc in s.get("test_cases", []) if not tc.get("is_hidden")]
         tid_str = str(s.get("topic_id") or "")
         topic_meta = topics_by_id.get(tid_str)
+        mid_str = str(s.get("module_id") or "") or (topic_meta["module_id"] if topic_meta else "")
         cid_str = str(s.get("course_id") or "") or (topic_meta["course_id"] if topic_meta else "")
         s["course_id"] = cid_str or None
+        s["module_id"] = mid_str or None
         s["course_title"] = s.get("course_title") or courses_by_id.get(cid_str, "")
+        s["module_title"] = s.get("module_title") or modules_by_id.get(mid_str, "")
         s["topic_title"] = s.get("topic_title") or (topic_meta["title"] if topic_meta else "")
         s["topic_order"] = topic_meta["order"] if topic_meta else 999
+        s["scope"] = s.get("scope") or ("module" if (mid_str and not tid_str) else "topic")
         problems.append(s)
 
     problems.sort(
@@ -1420,13 +1437,32 @@ def submit_coding_solution(problem_id: str):
     sub_doc["_id"] = res.inserted_id
 
     if passed_all and problem.get("course_id") and problem.get("topic_id"):
-        mark_topic_step_completed(
-            db,
-            user_oid=user_oid,
-            course_oid=problem["course_id"],
-            topic_oid=problem["topic_id"],
-            step="coding",
+        topic_oid = problem["topic_id"]
+        topic_labs = list(
+            db.coding_problems.find(
+                {"topic_id": topic_oid, "scope": {"$ne": "module"}},
+                {"_id": 1},
+            )
         )
+        all_topic_labs_passed = True
+        for tl in topic_labs:
+            if tl["_id"] == poid:
+                continue
+            has_pass = db.coding_submissions.find_one(
+                {"user_id": user_oid, "problem_id": tl["_id"], "passed_all": True, "invalidated": {"$ne": True}},
+                {"_id": 1},
+            )
+            if not has_pass:
+                all_topic_labs_passed = False
+                break
+        if all_topic_labs_passed:
+            mark_topic_step_completed(
+                db,
+                user_oid=user_oid,
+                course_oid=problem["course_id"],
+                topic_oid=topic_oid,
+                step="coding",
+            )
 
     if proctoring_session_id and passed_all:
         proc_oid = parse_object_id(proctoring_session_id)
@@ -1533,9 +1569,16 @@ def admin_create_coding_problem():
 
     db = get_db()
     course_oid = parse_object_id(str(body.get("course_id", ""))) if body.get("course_id") else None
+    module_oid = parse_object_id(str(body.get("module_id", ""))) if body.get("module_id") else None
     topic_oid = parse_object_id(str(body.get("topic_id", ""))) if body.get("topic_id") else None
     course_doc = db.courses.find_one({"_id": course_oid}) if course_oid else None
+    module_doc = db.modules.find_one({"_id": module_oid}) if module_oid else None
     topic_doc = db.topics.find_one({"_id": topic_oid}) if topic_oid else None
+    if topic_doc and not module_oid and topic_doc.get("module_id"):
+        module_oid = topic_doc.get("module_id")
+        module_doc = db.modules.find_one({"_id": module_oid})
+    raw_scope = str(body.get("scope", "")).strip().lower()
+    scope = "module" if (raw_scope == "module" or (module_oid and not topic_oid)) else "topic"
 
     raw_starter = body.get("starter_code") or {}
     default_starters = {
@@ -1573,8 +1616,11 @@ def admin_create_coding_problem():
         "topic": topic[:80],
         "difficulty": difficulty[:30],
         "problem_mode": problem_mode,
+        "scope": scope,
         "course_id": course_oid,
         "course_title": (course_doc or {}).get("title", ""),
+        "module_id": module_oid,
+        "module_title": (module_doc or {}).get("title", ""),
         "topic_id": topic_oid,
         "topic_title": (topic_doc or {}).get("title", ""),
         "supported_languages": supported_langs,
@@ -1639,6 +1685,14 @@ def admin_update_coding_problem(problem_id: str):
         updates["topic"] = str(body["topic"]).strip()[:80]
     if "difficulty" in body:
         updates["difficulty"] = str(body["difficulty"]).strip()[:30]
+    if "scope" in body and body["scope"] in ("topic", "module"):
+        updates["scope"] = body["scope"]
+    if "module_id" in body:
+        moid = parse_object_id(str(body.get("module_id") or ""))
+        updates["module_id"] = moid
+        if moid:
+            mod_doc = db.modules.find_one({"_id": moid})
+            updates["module_title"] = (mod_doc or {}).get("title", "")
     if "constraints" in body:
         updates["constraints"] = str(body["constraints"]).strip()[:400]
     if "marks" in body:

@@ -354,6 +354,7 @@ export interface CourseItem {
   duration_hours?: number;
   skills?: string[];
   cover_image_url?: string;
+  banner_theme?: string;
   managed_by?: string;
   manager_name?: string;
   manager_email?: string;

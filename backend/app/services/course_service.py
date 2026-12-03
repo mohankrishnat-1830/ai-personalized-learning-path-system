@@ -48,6 +48,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         item = serialize_doc(cp)
         item["id"] = item.pop("_id", "")
         item["test_cases"] = [tc for tc in item.get("test_cases", []) if not tc.get("is_hidden")]
+        item.setdefault("scope", "module" if (item.get("module_id") and not item.get("topic_id")) else "topic")
         coding_problems.append(item)
 
     enrollment = db.enrollments.find_one({"user_id": user_oid, "course_id": course_oid})
@@ -56,6 +57,14 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
     video_completed_topic_ids = [str(tid) for tid in progress_doc.get("video_completed_topic_ids", [])]
     quiz_completed_topic_ids = [str(tid) for tid in progress_doc.get("quiz_completed_topic_ids", [])]
     coding_completed_topic_ids = [str(tid) for tid in progress_doc.get("coding_completed_topic_ids", [])]
+    passed_coding_problem_ids = [
+        str(pid)
+        for pid in db.coding_submissions.distinct(
+            "problem_id",
+            {"user_id": user_oid, "passed_all": True, "invalidated": {"$ne": True}},
+        )
+        if pid
+    ]
 
     # Build structured modules list, gracefully grouping legacy topics without module_id
     completed_set = set(completed_topic_ids)
@@ -67,6 +76,11 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         for t in mod_topics:
             assigned_topic_ids.add(t["id"])
         mod_quizzes = [q for q in quizzes if str(q.get("module_id") or "") == mid and q.get("scope") == "module"]
+        mod_labs = [
+            cp
+            for cp in coding_problems
+            if str(cp.get("module_id") or "") == mid and (cp.get("scope") == "module" or not cp.get("topic_id"))
+        ]
         all_topics_done = bool(mod_topics) and all(t["id"] in completed_set for t in mod_topics)
         modules_out.append(
             {
@@ -76,6 +90,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
                 "topic_count": len(mod_topics),
                 "completed_topics_count": sum(1 for t in mod_topics if t["id"] in completed_set),
                 "module_quiz": mod_quizzes[0] if mod_quizzes else None,
+                "module_coding_labs": mod_labs,
                 "is_completed": all_topics_done,
             }
         )
@@ -97,6 +112,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
                 "topic_count": len(unassigned),
                 "completed_topics_count": sum(1 for t in unassigned if t["id"] in completed_set),
                 "module_quiz": None,
+                "module_coding_labs": [],
                 "is_completed": bool(unassigned) and all(t["id"] in completed_set for t in unassigned),
             }
         )
@@ -104,6 +120,9 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
     completed_module_ids = [m["id"] for m in modules_out if m.get("is_completed")]
     pending_trigger = db.interview_triggers.find_one(
         {"user_id": user_oid, "course_id": course_oid, "status": "pending"}
+    )
+    completion_assignment = db.course_completion_assignments.find_one(
+        {"user_id": user_oid, "course_id": course_oid}
     )
     completion_eligibility = compute_course_completion_eligibility(db, user_oid, course_oid)
 
@@ -117,6 +136,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         "coding_problems": coding_problems,
         "enrollment": serialize_doc(enrollment) if enrollment else None,
         "pending_course_interview": serialize_doc(pending_trigger) if pending_trigger else None,
+        "completion_assignment": serialize_doc(completion_assignment) if completion_assignment else None,
         "completion_eligibility": completion_eligibility,
         "progress": {
             "completion_percentage": progress_doc.get("completion_percentage", 0),
@@ -125,6 +145,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
             "video_completed_topic_ids": video_completed_topic_ids,
             "quiz_completed_topic_ids": quiz_completed_topic_ids,
             "coding_completed_topic_ids": coding_completed_topic_ids,
+            "passed_coding_problem_ids": passed_coding_problem_ids,
             "video_watch_progress": progress_doc.get("video_watch_progress", {}),
             "max_video_speed": MAX_VIDEO_PLAYBACK_SPEED,
             "time_spent_minutes": progress_doc.get("time_spent_minutes", 0),
@@ -148,7 +169,15 @@ def compute_course_completion_eligibility(db: Database, user_oid: ObjectId, cour
 
     course_labs = list(
         db.coding_problems.find(
-            {"$or": [{"course_id": course_oid}, {"topic_id": {"$in": [ObjectId(t) for t in completed_topic_ids if ObjectId.is_valid(t)]}}]},
+            {
+                "$or": [
+                    {"course_id": course_oid, "auto_assigned": {"$ne": True}},
+                    {
+                        "topic_id": {"$in": [ObjectId(t) for t in completed_topic_ids if ObjectId.is_valid(t)]},
+                        "auto_assigned": {"$ne": True},
+                    },
+                ]
+            },
             {"_id": 1, "title": 1},
         )
     )
@@ -389,6 +418,166 @@ def enroll_student_in_course(
     return serialized
 
 
+def assign_course_completion_assessments(
+    db: Database,
+    user_oid: ObjectId,
+    course_oid: ObjectId,
+    course_doc: dict,
+    now,
+) -> dict:
+    """Auto-assign Coding Lab, Mock Test, and AI Interview upon 100% course completion."""
+    course_title = course_doc.get("title", "Course")
+    category = course_doc.get("category", "Technical")
+    difficulty = course_doc.get("difficulty", "Moderate")
+    skills = list(course_doc.get("skills") or [])
+
+    # 1. Assign Capstone Coding Lab(s) (prefer module checkpoints, else course problems, else create 1 capstone)
+    coding_docs = list(db.coding_problems.find({"course_id": course_oid, "scope": "module"}, {"_id": 1, "title": 1}).limit(3))
+    if not coding_docs:
+        coding_docs = list(db.coding_problems.find({"course_id": course_oid}, {"_id": 1, "title": 1}).limit(3))
+    if not coding_docs:
+        cap_doc = {
+            "title": f"{course_title} — Capstone Coding Assessment",
+            "description": f"Summarize and process comma-separated numeric scores for {course_title} and print count, max, and average rounded to 1 decimal.",
+            "topic": skills[0] if skills else category,
+            "difficulty": difficulty,
+            "problem_mode": "code",
+            "scope": "module",
+            "course_id": course_oid,
+            "course_title": course_title,
+            "topic_id": None,
+            "topic_title": "",
+            "supported_languages": ["python", "javascript"],
+            "constraints": "Input: space/comma separated integers on one line.",
+            "marks": 100,
+            "starter_code": {
+                "python": "import sys\nvals = [int(x) for x in sys.stdin.read().replace(',', ' ').split()]\n# print max\n",
+                "javascript": "const fs = require('fs');\nconst vals = fs.readFileSync(0, 'utf8').replace(/,/g, ' ').trim().split(/\\s+/).map(Number);\n",
+            },
+            "test_cases": [
+                {"input": "10 25 18", "expected_output": "25", "is_hidden": False},
+                {"input": "4 99 42", "expected_output": "99", "is_hidden": True},
+            ],
+            "is_demo": False,
+            "auto_assigned": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+        ins_cp = db.coding_problems.insert_one(cap_doc)
+        coding_docs = [{"_id": ins_cp.inserted_id, "title": cap_doc["title"]}]
+
+    assigned_coding_ids = [str(d["_id"]) for d in coding_docs]
+    primary_coding_id = assigned_coding_ids[0] if assigned_coding_ids else None
+    primary_coding_title = coding_docs[0].get("title", "Course Coding Lab") if coding_docs else "Coding Lab"
+
+    # 2. Assign / Auto-Provision Course Completion Mock Test
+    mock_doc = db.mock_tests.find_one({"course_id": course_oid})
+    if not mock_doc:
+        course_quiz_ids = [q["_id"] for q in db.quizzes.find({"course_id": course_oid}, {"_id": 1})]
+        mock_questions = []
+        if course_quiz_ids:
+            for q_idx, qdoc in enumerate(db.questions.find({"quiz_id": {"$in": course_quiz_ids}}).limit(8), start=1):
+                mock_questions.append(
+                    {
+                        "id": str(qdoc["_id"]),
+                        "prompt": qdoc.get("prompt", f"Question {q_idx}"),
+                        "options": qdoc.get("options", ["Option A", "Option B"]),
+                        "correct_option_index": int(qdoc.get("correct_option_index", 0) or 0),
+                        "explanation": qdoc.get("explanation", "Core concept from course curriculum."),
+                    }
+                )
+        if not mock_questions:
+            skill_focus = skills[0] if skills else course_title
+            mock_questions = [
+                {
+                    "id": f"cap_{course_oid}_1",
+                    "prompt": f"Which engineering practice most directly improves maintainability in {skill_focus}?",
+                    "options": [
+                        "Modular decomposition with automated verification tests",
+                        "Duplicating logic across scripts without contracts",
+                        "Skipping boundary validation in production",
+                        "Hardcoding secrets in source control",
+                    ],
+                    "correct_option_index": 0,
+                    "explanation": "Modular design with automated tests ensures correctness and safe iteration.",
+                },
+                {
+                    "id": f"cap_{course_oid}_2",
+                    "prompt": f"When evaluating solutions built in {course_title}, what should be verified first?",
+                    "options": [
+                        "Variable naming style only",
+                        "Correctness on edge cases alongside time/space complexity",
+                        "Ignoring hidden test inputs",
+                        "Disabling error handling",
+                    ],
+                    "correct_option_index": 1,
+                    "explanation": "Edge-case correctness and complexity bounds determine production reliability.",
+                },
+            ]
+        mock_insert = {
+            "title": f"{course_title} — Completion Mock Test",
+            "model_type": "Course Capstone",
+            "subject": category,
+            "difficulty": difficulty,
+            "skills": skills[:6],
+            "course_id": course_oid,
+            "duration_minutes": 20,
+            "questions": mock_questions,
+            "is_demo": False,
+            "auto_assigned": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+        ins_m = db.mock_tests.insert_one(mock_insert)
+        mock_doc = {**mock_insert, "_id": ins_m.inserted_id}
+
+    assigned_mock_id = str(mock_doc["_id"])
+    assigned_mock_title = mock_doc.get("title", f"{course_title} Mock Test")
+
+    # 3. Assign Course-Completion AI Interview Trigger
+    db.interview_triggers.update_one(
+        {"user_id": user_oid, "course_id": course_oid},
+        {
+            "$setOnInsert": {
+                "user_id": user_oid,
+                "course_id": course_oid,
+                "course_title": course_title,
+                "category": category or "Technical",
+                "skills": skills,
+                "trigger_type": "auto_course_completion",
+                "status": "pending",
+                "session_id": None,
+                "created_at": now,
+            },
+            "$set": {"updated_at": now},
+        },
+        upsert=True,
+    )
+    trig_doc = db.interview_triggers.find_one({"user_id": user_oid, "course_id": course_oid})
+
+    # 4. Record unified course_completion_assignments bundle in MongoDB
+    assignment_set = {
+        "user_id": user_oid,
+        "course_id": course_oid,
+        "course_title": course_title,
+        "assigned_coding_problem_id": primary_coding_id,
+        "assigned_coding_problem_title": primary_coding_title,
+        "assigned_coding_problem_ids": assigned_coding_ids,
+        "assigned_mock_test_id": assigned_mock_id,
+        "assigned_mock_test_title": assigned_mock_title,
+        "assigned_interview_trigger_id": str(trig_doc["_id"]) if trig_doc else None,
+        "status": "assigned",
+        "updated_at": now,
+    }
+    db.course_completion_assignments.update_one(
+        {"user_id": user_oid, "course_id": course_oid},
+        {"$set": assignment_set, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    saved = db.course_completion_assignments.find_one({"user_id": user_oid, "course_id": course_oid})
+    return serialize_doc(saved) or assignment_set
+
+
 def _recompute_completion(db: Database, user_oid: ObjectId, course_oid: ObjectId, completed_ids: list, now):
     total_topics = max(1, db.topics.count_documents({"course_id": course_oid}))
     completion_pct = round((len(completed_ids) / total_topics) * 100, 1)
@@ -405,30 +594,14 @@ def _recompute_completion(db: Database, user_oid: ObjectId, course_oid: ObjectId
             course_title = course_doc.get("title", "Course")
             elig = compute_course_completion_eligibility(db, user_oid, course_oid)
             if elig.get("integrity_clear", True):
+                assign_course_completion_assessments(db, user_oid, course_oid, course_doc, now)
                 create_notification(
                     db,
                     user_oid=user_oid,
                     title=f"Course Completed: {course_title}",
-                    message="All topics, quizzes, and coding labs in this course are complete. Your Course-Completion AI Interview is now unlocked!",
+                    message="All modules completed! Your Capstone Coding Lab, Course Mock Test, and AI Voice Interview have been auto-assigned.",
                     category="interview",
-                )
-                db.interview_triggers.update_one(
-                    {"user_id": user_oid, "course_id": course_oid},
-                    {
-                        "$setOnInsert": {
-                            "user_id": user_oid,
-                            "course_id": course_oid,
-                            "course_title": course_title,
-                            "category": course_doc.get("category", "Technical"),
-                            "skills": list(course_doc.get("skills") or []),
-                            "trigger_type": "auto_course_completion",
-                            "status": "pending",
-                            "session_id": None,
-                            "created_at": now,
-                        },
-                        "$set": {"updated_at": now},
-                    },
-                    upsert=True,
+                    link=f"/student/courses/{course_oid}",
                 )
             else:
                 create_notification(

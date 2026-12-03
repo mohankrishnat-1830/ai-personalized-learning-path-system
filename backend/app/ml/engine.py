@@ -1,16 +1,18 @@
 """
 Supervised Adaptive ML Engine & Hybrid Multi-Signal Course Recommender.
 
-- Evaluates HistGradientBoostingRegressor, GradientBoostingRegressor, RandomForestRegressor,
-  and Ridge Regression via 5-fold cross-validation on calibrated academic performance
-  telemetry + anonymized MongoDB student records.
+- Evaluates StackingRegressor (GBR + RF + HGBR -> Ridge), GradientBoostingRegressor,
+  HistGradientBoostingRegressor, RandomForestRegressor, and Ridge Regression via 5-fold
+  cross-validation on calibrated academic performance telemetry + anonymized MongoDB records.
 - Persists the winning scikit-learn Pipeline, calibrated Dropout Risk Classifier,
-  KMeans behavioral segmentation, and evaluation metrics (R2, CV R2, MAE, RMSE)
+  KMeans behavioral segmentation (with silhouette score), and out-of-fold CV metrics
   to /ml_models/readiness_model.joblib.
-- Recommends next courses using a Hybrid TF-IDF (1,2)-gram Cosine Similarity +
-  Skill-Gap Overlap + Career Track & Difficulty Readiness Band scorer.
+- Recommends next courses using a 4-signal Hybrid Recommender:
+  TF-IDF (1,2)-gram Cosine Similarity + User-Item Collaborative Filtering KNN +
+  Skill-Gap Overlap + Zone of Proximal Development (Easy -> Moderate -> Advanced) Fit.
 """
 from datetime import timedelta
+import math
 import os
 import threading
 import joblib
@@ -25,15 +27,18 @@ from sklearn.ensemble import (
     HistGradientBoostingRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
+    StackingRegressor,
 )
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import Ridge
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, silhouette_score
 from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.model_selection import KFold, cross_val_score
+from sklearn.model_selection import KFold, cross_val_predict, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from app.models.user_model import serialize_doc, utc_now
+
+MODEL_VERSION = "2.1-stacking-hybrid"
 
 FEATURE_COLUMNS = [
     "avg_quiz_accuracy",
@@ -188,12 +193,67 @@ def train_and_persist_readiness_model(db: Database | None = None) -> dict:
 
     candidates = [
         (
+            "StackingEnsemble(GBR+RF+HGBR)",
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    (
+                        "model",
+                        StackingRegressor(
+                            estimators=[
+                                (
+                                    "gbr",
+                                    GradientBoostingRegressor(
+                                        n_estimators=90, max_depth=4, learning_rate=0.07, random_state=42
+                                    ),
+                                ),
+                                (
+                                    "rf",
+                                    RandomForestRegressor(n_estimators=80, max_depth=9, random_state=42),
+                                ),
+                                (
+                                    "hgbr",
+                                    HistGradientBoostingRegressor(max_iter=100, max_depth=5, random_state=42),
+                                ),
+                            ],
+                            final_estimator=Ridge(alpha=1.0),
+                            cv=3,
+                        ),
+                    ),
+                ]
+            ),
+        ),
+        (
             "GradientBoostingRegressor",
-            Pipeline([("scaler", StandardScaler()), ("model", GradientBoostingRegressor(n_estimators=180, max_depth=4, learning_rate=0.05, random_state=42))]),
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    (
+                        "model",
+                        GradientBoostingRegressor(
+                            n_estimators=150, max_depth=4, learning_rate=0.06, random_state=42
+                        ),
+                    ),
+                ]
+            ),
+        ),
+        (
+            "HistGradientBoostingRegressor",
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    ("model", HistGradientBoostingRegressor(max_iter=120, max_depth=5, random_state=42)),
+                ]
+            ),
         ),
         (
             "RandomForestRegressor",
-            Pipeline([("scaler", StandardScaler()), ("model", RandomForestRegressor(n_estimators=150, max_depth=10, random_state=42))]),
+            Pipeline(
+                [
+                    ("scaler", StandardScaler()),
+                    ("model", RandomForestRegressor(n_estimators=120, max_depth=10, random_state=42)),
+                ]
+            ),
         ),
         (
             "RidgeRegression",
@@ -216,19 +276,31 @@ def train_and_persist_readiness_model(db: Database | None = None) -> dict:
             best_pipe = pipe
 
     assert best_pipe is not None
+    oof_preds = cross_val_predict(best_pipe, X, y, cv=cv)
+    cv_mae = float(mean_absolute_error(y, oof_preds))
+    cv_rmse = float(np.sqrt(mean_squared_error(y, oof_preds)))
+
     best_pipe.fit(X, y)
     preds = best_pipe.predict(X)
     train_r2 = float(r2_score(y, preds))
-    mae = float(mean_absolute_error(y, preds))
-    rmse = float(np.sqrt(mean_squared_error(y, preds)))
 
     model_step = best_pipe.named_steps["model"]
     if hasattr(model_step, "feature_importances_"):
         raw_imp = np.asarray(model_step.feature_importances_, dtype=float)
+    elif hasattr(model_step, "estimators_"):
+        # Blend base-estimator feature importances (or correlation fallback for HistGBR) inside StackingRegressor
+        acc_imp = np.zeros(len(FEATURE_COLUMNS), dtype=float)
+        parts = 0
+        for est in model_step.estimators_:
+            if hasattr(est, "feature_importances_"):
+                est_imp = np.asarray(est.feature_importances_, dtype=float)
+                s = float(np.sum(est_imp)) or 1.0
+                acc_imp += est_imp / s
+                parts += 1
+        raw_imp = (acc_imp / parts) if parts > 0 else np.ones(len(FEATURE_COLUMNS), dtype=float)
     elif hasattr(model_step, "coef_"):
         raw_imp = np.abs(np.asarray(model_step.coef_, dtype=float))
     else:
-        # Permutation-free deterministic variance-weighted surrogate when estimator omits feature_importances_
         corr_vals = []
         for col in FEATURE_COLUMNS:
             c = np.corrcoef(X[col].to_numpy(dtype=float), y)[0, 1]
@@ -274,7 +346,9 @@ def train_and_persist_readiness_model(db: Database | None = None) -> dict:
         ("scaler", StandardScaler()),
         ("model", KMeans(n_clusters=4, n_init=10, random_state=42)),
     ])
-    cluster_pipe.fit(X)
+    cluster_labels = cluster_pipe.fit_predict(X)
+    scaled_X = cluster_pipe.named_steps["scaler"].transform(X)
+    cluster_sil = round(float(silhouette_score(scaled_X, cluster_labels)), 3)
     km_centers = cluster_pipe.named_steps["model"].cluster_centers_
     ranked_clusters = sorted(range(4), key=lambda c_idx: float(np.mean(km_centers[c_idx])), reverse=True)
     cluster_name_map = {
@@ -285,17 +359,20 @@ def train_and_persist_readiness_model(db: Database | None = None) -> dict:
     }
 
     metrics = {
+        "model_version": MODEL_VERSION,
         "algorithm": best_name,
         "cv_r2_mean": round(best_cv_r2, 4),
         "r2_score": round(train_r2, 4),
-        "mae": round(mae, 2),
-        "rmse": round(rmse, 2),
+        "mae": round(cv_mae, 2),
+        "rmse": round(cv_rmse, 2),
         "dropout_cv_accuracy": round(dropout_cv_acc * 100.0, 1),
+        "cluster_silhouette": cluster_sil,
         "training_samples": int(len(X)),
         "feature_count": len(FEATURE_COLUMNS),
         "candidates": candidate_scores,
         "dropout_classifier": "RandomForestClassifier",
         "clustering_algorithm": "KMeans(k=4)",
+        "recommender_algorithm": "Hybrid TF-IDF Cosine + Collaborative KNN + Skill-Gap + ZPD",
         "trained_at": utc_now().isoformat(),
     }
 
@@ -322,13 +399,14 @@ def _get_model_bundle(db: Database | None = None) -> dict:
         if os.path.exists(MODEL_ARTIFACT_PATH):
             try:
                 loaded = joblib.load(MODEL_ARTIFACT_PATH)
+                m = loaded.get("metrics") or {}
                 if (
                     isinstance(loaded, dict)
                     and "pipeline" in loaded
-                    and "metrics" in loaded
                     and "dropout_classifier" in loaded
                     and "cluster_pipeline" in loaded
-                    and (loaded.get("metrics") or {}).get("feature_count") == len(FEATURE_COLUMNS)
+                    and m.get("feature_count") == len(FEATURE_COLUMNS)
+                    and m.get("model_version") == MODEL_VERSION
                 ):
                     _CACHED_BUNDLE = loaded
                     return _CACHED_BUNDLE
@@ -350,17 +428,83 @@ def _classify_band(score: float) -> tuple[str, str]:
     if score >= 80:
         return "High Readiness", "Advanced"
     if score >= 62:
-        return "Developing Mastery", "Intermediate"
-    return "Needs Intensive Revision", "Beginner"
+        return "Developing Mastery", "Moderate"
+    return "Needs Intensive Revision", "Easy"
 
 
 def _difficulty_rank(diff: str) -> int:
-    mapping = {"beginner": 0, "intermediate": 1, "advanced": 2}
-    return mapping.get((diff or "intermediate").strip().lower(), 1)
+    mapping = {
+        "easy": 0,
+        "beginner": 0,
+        "moderate": 1,
+        "intermediate": 1,
+        "medium": 1,
+        "advanced": 2,
+        "hard": 2,
+    }
+    return mapping.get((diff or "moderate").strip().lower(), 1)
+
+
+def _compute_collaborative_scores(
+    db: Database,
+    target_user_oid: ObjectId | None,
+    candidate_ids: list[str],
+) -> dict[str, float]:
+    """User-Item Collaborative Filtering (Cosine KNN over enrollment & mastery matrix)."""
+    if not candidate_ids:
+        return {}
+    enr_rows = list(db.enrollments.find({}, {"user_id": 1, "course_id": 1, "progress_percentage": 1}).limit(500))
+    if not enr_rows:
+        return {cid: 0.25 for cid in candidate_ids}
+
+    course_cols = sorted({str(r.get("course_id")) for r in enr_rows if r.get("course_id")} | set(candidate_ids))
+    col_idx = {cid: i for i, cid in enumerate(course_cols)}
+    user_rows: dict[str, np.ndarray] = {}
+    popularity = np.zeros(len(course_cols), dtype=float)
+
+    for r in enr_rows:
+        uid = str(r.get("user_id") or "")
+        cid = str(r.get("course_id") or "")
+        if not uid or cid not in col_idx:
+            continue
+        vec = user_rows.setdefault(uid, np.zeros(len(course_cols), dtype=float))
+        engagement = max(0.25, min(1.0, float(r.get("progress_percentage", 0) or 0) / 100.0))
+        vec[col_idx[cid]] = max(vec[col_idx[cid]], engagement)
+        popularity[col_idx[cid]] += engagement
+
+    max_pop = float(np.max(popularity)) or 1.0
+    pop_norm = popularity / max_pop
+    target_key = str(target_user_oid) if target_user_oid else ""
+    target_vec = user_rows.get(target_key)
+    if target_vec is None or float(np.sum(target_vec)) == 0.0 or len(user_rows) < 2:
+        return {cid: round(float(pop_norm[col_idx[cid]]), 3) for cid in candidate_ids}
+
+    peer_vecs = [(uid, v) for uid, v in user_rows.items() if uid != target_key]
+    if not peer_vecs:
+        return {cid: round(float(pop_norm[col_idx[cid]]), 3) for cid in candidate_ids}
+
+    peer_matrix = np.vstack([v for _, v in peer_vecs])
+    sims = cosine_similarity(target_vec.reshape(1, -1), peer_matrix).flatten()
+    top_k_idx = np.argsort(sims)[::-1][:5]
+
+    collab: dict[str, float] = {}
+    for cid in candidate_ids:
+        c_i = col_idx[cid]
+        weighted_sum = 0.0
+        sim_sum = 0.0
+        for p_idx in top_k_idx:
+            s = float(sims[p_idx])
+            if s > 0.0:
+                weighted_sum += s * float(peer_matrix[p_idx, c_i])
+                sim_sum += s
+        score = (weighted_sum / sim_sum) if sim_sum > 0.0 else float(pop_norm[c_i])
+        collab[cid] = round(float(np.clip(0.70 * score + 0.30 * float(pop_norm[c_i]), 0.0, 1.0)), 3)
+    return collab
 
 
 def _recommend_courses(
     db: Database,
+    user_oid: ObjectId | None,
     all_courses: list[dict],
     enrolled_set: set[str],
     weak_records: list[dict],
@@ -371,7 +515,7 @@ def _recommend_courses(
     target_difficulty: str,
     predicted_score: float,
 ) -> list[dict]:
-    """Hybrid TF-IDF (1,2)-gram Cosine Similarity + Skill-Gap Overlap + Readiness Band Recommender."""
+    """Hybrid Recommender: TF-IDF Cosine + Collaborative Filtering KNN + Skill-Gap + ZPD Fit."""
     unenrolled = [c for c in all_courses if str(c["_id"]) not in enrolled_set]
     candidates = unenrolled if unenrolled else all_courses[:]
     if not candidates:
@@ -416,11 +560,15 @@ def _recommend_courses(
     except Exception:
         sims = np.zeros(len(candidates), dtype=float)
 
+    collab_scores = _compute_collaborative_scores(db, user_oid, [str(c["_id"]) for c in candidates])
+
     effective_diff = target_difficulty or recommended_difficulty
     target_diff = _difficulty_rank(effective_diff)
     scored = []
     for idx, c in enumerate(candidates):
+        cid = str(c["_id"])
         content_sim = float(sims[idx])
+        collab_sim = float(collab_scores.get(cid, 0.25))
         c_skills = [str(s).strip() for s in (c.get("skills") or []) if str(s).strip()]
         c_text_lower = f"{c.get('title', '')} {c.get('category', '')} {' '.join(c_skills)} {course_topic_titles[idx]}".lower()
 
@@ -431,39 +579,54 @@ def _recommend_courses(
         token_hits = sum(1 for tok in learner_focus_tokens if tok in c_text_lower)
         skill_overlap = min(1.0, (len(matched_focus) * 0.35 + token_hits * 0.14))
 
-        diff_dist = abs(_difficulty_rank(c.get("difficulty", "Intermediate")) - target_diff)
+        diff_dist = abs(_difficulty_rank(c.get("difficulty", "Moderate")) - target_diff)
         band_fit = 1.0 if diff_dist == 0 else (0.68 if diff_dist == 1 else 0.32)
-        is_enrolled = str(c["_id"]) in enrolled_set
-        novelty_bonus = 0.16 if not is_enrolled else 0.0
+        is_enrolled = cid in enrolled_set
+        novelty_bonus = 0.08 if not is_enrolled else 0.0
 
-        composite = 0.38 * content_sim + 0.30 * skill_overlap + 0.24 * band_fit + novelty_bonus
+        composite = (
+            0.32 * content_sim
+            + 0.24 * collab_sim
+            + 0.24 * skill_overlap
+            + 0.20 * band_fit
+            + novelty_bonus
+        )
         match_score = round(min(98.5, max(56.0, 52.0 + composite * 46.5)), 1)
 
         if weak_records and (content_sim >= 0.10 or token_hits >= 2):
             reason = (
                 f"Targets weak area '{weak_records[0]['topic_title']}' "
-                f"({match_score}% hybrid TF-IDF & skill-gap fit)."
+                f"({match_score}% TF-IDF + Collab KNN + ZPD fit)."
             )
         elif matched_focus:
             reason = (
                 f"Bridges priority skills ({', '.join(matched_focus[:3])}) aligned with your "
                 f"{recommended_difficulty} readiness band ({predicted_score}%)."
             )
+        elif collab_sim >= 0.5:
+            reason = f"High peer mastery cohort signal ({round(collab_sim * 100)}% Collab KNN) for {effective_diff} progression."
         elif diff_dist == 0:
-            reason = f"Calibrated for your {effective_diff} ML readiness tier ({predicted_score}%)."
+            reason = f"Calibrated for your {effective_diff} ZPD readiness tier ({predicted_score}%)."
         else:
-            reason = f"Recommended curriculum progression ({match_score}% overall profile fit)."
+            reason = f"Recommended curriculum progression ({match_score}% overall multi-signal fit)."
 
         scored.append(
             {
-                "course_id": str(c["_id"]),
+                "course_id": cid,
                 "title": c.get("title"),
                 "category": c.get("category"),
                 "difficulty": c.get("difficulty"),
+                "banner_theme": c.get("banner_theme"),
                 "skills": c_skills[:5],
                 "matched_skills": matched_focus[:4],
                 "match_score": match_score,
                 "match_reason": reason,
+                "algorithm_breakdown": {
+                    "content_tfidf": round(content_sim * 100, 1),
+                    "collaborative_knn": round(collab_sim * 100, 1),
+                    "skill_gap": round(skill_overlap * 100, 1),
+                    "zpd_fit": round(band_fit * 100, 1),
+                },
             }
         )
 
@@ -589,7 +752,16 @@ def compute_and_persist_learning_intelligence(db: Database, user_oid: ObjectId) 
 
     evidence_points = len(quiz_results) + len(coding_subs) + len(mock_attempts) + len(iv_scores) + len(topic_perfs)
     telemetry_confidence_pct = round(min(97.0, 28.0 + evidence_points * 7.5), 1)
-    rmse_margin = max(2.2, float(model_metrics.get("rmse", 2.5)) * (1.8 if evidence_points < 3 else 1.25))
+    model_step = pipeline.named_steps["model"]
+    scaled_row = pipeline.named_steps["scaler"].transform(feature_row)
+    est_std = 0.0
+    if hasattr(model_step, "estimators_") and len(model_step.estimators_) >= 2:
+        try:
+            est_preds = [float(est.predict(scaled_row)[0]) for est in model_step.estimators_]
+            est_std = float(np.std(est_preds))
+        except Exception:
+            est_std = 0.0
+    rmse_margin = max(2.0, float(model_metrics.get("rmse", 2.5)) * (1.7 if evidence_points < 3 else 1.2) + est_std)
     confidence_interval = f"±{round(rmse_margin, 1)}%"
 
     # What-If Simulation: Estimate readiness gain if weak topics reach 82% and consistency improves
@@ -765,12 +937,14 @@ def compute_and_persist_learning_intelligence(db: Database, user_oid: ObjectId) 
     if weak_records:
         db.weak_topics.insert_many(weak_records)
 
-    # Adaptive Spaced-Repetition Revision Recommendations
+    # Adaptive Ebbinghaus Forgetting-Curve + SM-2 Revision Recommendations
     db.revision_recommendations.delete_many({"user_id": user_oid})
     revision_items = []
     for idx, w in enumerate(weak_records[:6]):
-        priority = round(max(10.0, 100.0 - w["accuracy"] + (12 if w["severity"] == "High" else (5 if w["severity"] == "Medium" else 0))), 1)
+        stability_days = max(1.5, 2.0 + (w["accuracy"] / 25.0) * min(3, w["attempts"]))
         day_offset = 1 if w["severity"] == "High" else (2 + idx if w["severity"] == "Medium" else 4 + idx)
+        retention_pct = round(100.0 * math.exp(-day_offset / stability_days), 1)
+        priority = round(max(10.0, 100.0 - w["accuracy"] + (100.0 - retention_pct) * 0.25 + (10 if w["severity"] == "High" else 0)), 1)
         revision_items.append(
             {
                 "user_id": user_oid,
@@ -779,10 +953,11 @@ def compute_and_persist_learning_intelligence(db: Database, user_oid: ObjectId) 
                 "topic_title": w["topic_title"],
                 "accuracy": w["accuracy"],
                 "severity": w["severity"],
+                "retention_pct": retention_pct,
                 "priority_score": priority,
                 "recommended_date": (now + timedelta(days=day_offset)).isoformat(),
                 "suggested_minutes": 45 if w["severity"] == "High" else (30 if w["severity"] == "Medium" else 20),
-                "rationale": w["action_plan"],
+                "rationale": f"{w['action_plan']} (Estimated retention: {retention_pct}%)",
                 "created_at": now,
             }
         )
@@ -857,6 +1032,7 @@ def compute_and_persist_learning_intelligence(db: Database, user_oid: ObjectId) 
     enrolled_set = {str(cid) for cid in enrolled_course_ids}
     recommended_courses = _recommend_courses(
         db=db,
+        user_oid=user_oid,
         all_courses=all_courses,
         enrolled_set=enrolled_set,
         weak_records=weak_records,

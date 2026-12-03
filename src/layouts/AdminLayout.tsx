@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   LayoutDashboard,
   Users,
@@ -27,6 +27,7 @@ import {
   Search,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ThemeSwitcher } from '../components/ThemeSwitcher';
@@ -76,6 +77,8 @@ export function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [unreadMail, setUnreadMail] = useState(0);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const prefersReducedMotion = useReducedMotion();
 
   const visibleNavItems = useMemo(
     () =>
@@ -139,12 +142,32 @@ export function AdminLayout() {
           ? 'Curriculum & Assessment Manager'
           : 'Program Administrator');
 
+  const navSections = useMemo(() => {
+    const groups: Array<{ section: string; items: AdminNavItem[] }> = [];
+    for (const item of visibleNavItems) {
+      let grp = groups.find((g) => g.section === item.section);
+      if (!grp) {
+        grp = { section: item.section, items: [] };
+        groups.push(grp);
+      }
+      grp.items.push(item);
+    }
+    return groups;
+  }, [visibleNavItems]);
+
   const activeItem = visibleNavItems.find((item) => location.pathname.startsWith(item.to));
 
-  const renderSidebarContent = (isDesktopCollapsed: boolean) => {
-    let lastSection = '';
+  const toggleSection = (section: string) => {
+    setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }));
+  };
+
+  const renderSidebarContent = (isDesktopCollapsed: boolean, variant: 'desktop' | 'mobile') => {
+    const pillTransition = prefersReducedMotion
+      ? { duration: 0 }
+      : { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.85 };
+
     return (
-      <div className="flex flex-col h-full">
+      <div className="flex flex-col h-full relative">
         <div
           className={`admin-shell__brand-bar px-4 py-4 flex items-center ${
             isDesktopCollapsed ? 'justify-center' : 'justify-between'
@@ -192,48 +215,99 @@ export function AdminLayout() {
           </div>
         )}
 
-        <nav aria-label="Admin portal navigation" className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            const showHeader = !isDesktopCollapsed && item.section !== lastSection;
-            const isFirstGroup = lastSection === '';
-            lastSection = item.section;
+        <nav aria-label="Admin portal navigation" className="admin-shell__nav flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
+          {navSections.map((group, groupIdx) => {
+            const isSectionCollapsed = !isDesktopCollapsed && Boolean(collapsedSections[group.section]);
             return (
-              <React.Fragment key={item.to}>
-                {showHeader && (
-                  <div
-                    className={`admin-shell__section-label px-3 pb-1 text-[10px] font-bold ${
-                      isFirstGroup ? 'pt-2' : 'admin-shell__section-divider pt-3 mt-2'
-                    }`}
+              <div
+                key={group.section}
+                className={groupIdx > 0 && !isDesktopCollapsed ? 'admin-shell__section-divider pt-2.5' : ''}
+              >
+                {!isDesktopCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(group.section)}
+                    aria-expanded={!isSectionCollapsed}
+                    className="admin-shell__section-toggle w-full px-2.5 pb-1.5 pt-0.5 flex items-center justify-between text-[10px] font-bold cursor-pointer"
                   >
-                    {item.section}
-                  </div>
+                    <span className="admin-shell__section-label">{group.section}</span>
+                    <motion.span
+                      animate={{ rotate: isSectionCollapsed ? -90 : 0 }}
+                      transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18 }}
+                      className="text-slate-500"
+                    >
+                      <ChevronDown className="w-3 h-3" />
+                    </motion.span>
+                  </button>
                 )}
-                <NavLink
-                  to={item.to}
-                  title={isDesktopCollapsed ? item.label : undefined}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `admin-shell__nav-link flex items-center ${
-                      isDesktopCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-                    } py-2 rounded-xl text-[13px] font-medium whitespace-nowrap ${
-                      isActive ? 'sidebar-active-gradient admin-shell__nav-link--active' : ''
-                    }`
-                  }
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {!isDesktopCollapsed && (
-                    <span className="truncate flex-1 flex items-center justify-between gap-2">
-                      <span className="truncate">{item.label}</span>
-                      {item.to === '/admin/mail' && unreadMail > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 font-mono-tabular text-[10px] font-bold ui-text-cyan">
-                          {unreadMail}
-                        </span>
-                      )}
-                    </span>
+
+                <AnimatePresence initial={false}>
+                  {!isSectionCollapsed && (
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReducedMotion ? undefined : { height: 0, opacity: 0 }}
+                      transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: 'easeOut' }}
+                      className="space-y-0.5 overflow-hidden"
+                    >
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = location.pathname.startsWith(item.to);
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            title={isDesktopCollapsed ? item.label : undefined}
+                            onClick={() => setMobileOpen(false)}
+                            className={`admin-shell__nav-link relative flex items-center ${
+                              isDesktopCollapsed ? 'justify-center px-2 py-2' : 'gap-2.5 px-2.5 py-1.5'
+                            } rounded-xl text-[13px] font-medium whitespace-nowrap ${
+                              isActive ? 'admin-shell__nav-link--active' : ''
+                            }`}
+                          >
+                            {isActive && (
+                              <motion.span
+                                layoutId={`admin-nav-pill-${variant}`}
+                                transition={pillTransition}
+                                className="admin-shell__active-pill sidebar-active-gradient absolute inset-0 rounded-xl"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <motion.div
+                              whileHover={prefersReducedMotion ? undefined : { x: isDesktopCollapsed ? 0 : 2 }}
+                              whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
+                              transition={{ duration: 0.14 }}
+                              className={`relative z-10 flex items-center w-full ${
+                                isDesktopCollapsed ? 'justify-center' : 'gap-2.5'
+                              }`}
+                            >
+                              <span
+                                className={`admin-shell__icon-badge w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                  isActive
+                                    ? 'bg-white/15 text-white shadow-sm'
+                                    : 'bg-white/[0.04] text-slate-400'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5" />
+                              </span>
+                              {!isDesktopCollapsed && (
+                                <span className="truncate flex-1 flex items-center justify-between gap-2">
+                                  <span className="truncate">{item.label}</span>
+                                  {item.to === '/admin/mail' && unreadMail > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-teal-500/20 font-mono-tabular text-[10px] font-bold text-teal-200">
+                                      {unreadMail}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </motion.div>
+                          </NavLink>
+                        );
+                      })}
+                    </motion.div>
                   )}
-                </NavLink>
-              </React.Fragment>
+                </AnimatePresence>
+              </div>
             );
           })}
         </nav>
@@ -273,7 +347,7 @@ export function AdminLayout() {
           collapsed ? 'lg:w-[76px]' : 'lg:w-[260px]'
         }`}
       >
-        {renderSidebarContent(collapsed)}
+        {renderSidebarContent(collapsed, 'desktop')}
       </aside>
 
       <AnimatePresence>
@@ -294,7 +368,7 @@ export function AdminLayout() {
               transition={{ type: 'tween', duration: 0.2 }}
               className="admin-shell__mobile-drawer relative w-64 max-w-full h-full z-10 flex flex-col"
             >
-              {renderSidebarContent(false)}
+              {renderSidebarContent(false, 'mobile')}
             </motion.aside>
           </div>
         )}

@@ -160,7 +160,8 @@ export function AiLearningPathPage() {
       <section className="enterprise-hero-gradient rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
         <div>
           <div className="text-xs font-medium mb-1.5 ui-text-cyan">
-            {mlMetrics ? `${mlMetrics.algorithm} · 5-Fold CV R² ${mlMetrics.cv_r2_mean}` : 'Supervised Scikit-learn ML'} · TF-IDF Course Recommender
+            {mlMetrics ? `${mlMetrics.algorithm} · 5-Fold CV R² ${mlMetrics.cv_r2_mean}` : 'Stacking Supervised ML'} ·{' '}
+            {mlMetrics?.recommender_algorithm || 'Hybrid TF-IDF + Collaborative KNN Recommender'}
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-balance">
             AI Personalized Learning Path
@@ -314,26 +315,32 @@ export function AiLearningPathPage() {
               Evaluated across {mlMetrics.training_samples} telemetry profiles &amp; {mlMetrics.feature_count} academic features
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
             <div className="surface-subtle rounded-xl px-4 py-2.5">
               <div className="text-[11px] ui-text-muted">5-Fold CV R²</div>
               <div className="font-mono-tabular text-sm font-bold mt-0.5">{mlMetrics.cv_r2_mean}</div>
             </div>
             <div className="surface-subtle rounded-xl px-4 py-2.5">
-              <div className="text-[11px] ui-text-muted">MAE</div>
+              <div className="text-[11px] ui-text-muted">Out-of-Fold MAE</div>
               <div className="font-mono-tabular text-sm font-bold mt-0.5">{mlMetrics.mae}</div>
             </div>
             <div className="surface-subtle rounded-xl px-4 py-2.5">
-              <div className="text-[11px] ui-text-muted">RMSE</div>
+              <div className="text-[11px] ui-text-muted">Out-of-Fold RMSE</div>
               <div className="font-mono-tabular text-sm font-bold mt-0.5">{mlMetrics.rmse}</div>
             </div>
             <div className="surface-subtle rounded-xl px-4 py-2.5">
-              <div className="text-[11px] ui-text-muted">Signal Confidence</div>
+              <div className="text-[11px] ui-text-muted">KMeans Silhouette</div>
+              <div className="font-mono-tabular text-sm font-bold mt-0.5">
+                {typeof mlMetrics.cluster_silhouette === 'number' ? mlMetrics.cluster_silhouette : '0.4+'}
+              </div>
+            </div>
+            <div className="surface-subtle rounded-xl px-4 py-2.5">
+              <div className="text-[11px] ui-text-muted">Dropout CV Acc</div>
               <div className="font-mono-tabular text-sm font-bold mt-0.5 ui-text-cyan">
-                {typeof pred?.telemetry_confidence_pct === 'number'
-                  ? `${pred.telemetry_confidence_pct}%`
-                  : mlMetrics.dropout_cv_accuracy
-                    ? `${mlMetrics.dropout_cv_accuracy}% CV`
+                {typeof mlMetrics.dropout_cv_accuracy === 'number'
+                  ? `${mlMetrics.dropout_cv_accuracy}%`
+                  : typeof pred?.telemetry_confidence_pct === 'number'
+                    ? `${pred.telemetry_confidence_pct}%`
                     : 'Calibrated'}
               </div>
             </div>
@@ -351,9 +358,9 @@ export function AiLearningPathPage() {
       {recommendedCourses.length > 0 && (
         <section className="space-y-4">
           <div>
-            <h2 className="font-display text-lg font-semibold">TF-IDF Recommended Courses</h2>
+            <h2 className="font-display text-lg font-semibold">Hybrid ML Recommended Courses</h2>
             <p className="text-xs mt-0.5 ui-text-muted">
-              Ranked via Cosine Similarity on your skill profile, weak-topic gaps, and predicted readiness band
+              Ranked via TF-IDF (1,2)-gram Cosine Similarity, Peer Collaborative Filtering KNN, Skill-Gap Overlap, and ZPD Readiness Band
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -370,6 +377,26 @@ export function AiLearningPathPage() {
                   </div>
                   <h3 className="font-display text-base font-bold mt-1">{course.title}</h3>
                   <p className="text-xs mt-1.5 ui-text-secondary leading-relaxed">{course.match_reason}</p>
+                  {course.algorithm_breakdown && (
+                    <div className="grid grid-cols-4 gap-1.5 mt-2.5 text-[10px] font-mono-tabular text-center">
+                      <div className="surface-subtle rounded-md py-1 px-1">
+                        <div className="ui-text-muted">TF-IDF</div>
+                        <div className="font-bold">{course.algorithm_breakdown.content_tfidf}%</div>
+                      </div>
+                      <div className="surface-subtle rounded-md py-1 px-1">
+                        <div className="ui-text-muted">Collab KNN</div>
+                        <div className="font-bold">{course.algorithm_breakdown.collaborative_knn}%</div>
+                      </div>
+                      <div className="surface-subtle rounded-md py-1 px-1">
+                        <div className="ui-text-muted">Skill Fit</div>
+                        <div className="font-bold">{course.algorithm_breakdown.skill_gap}%</div>
+                      </div>
+                      <div className="surface-subtle rounded-md py-1 px-1">
+                        <div className="ui-text-muted">ZPD Band</div>
+                        <div className="font-bold ui-text-cyan">{course.algorithm_breakdown.zpd_fit}%</div>
+                      </div>
+                    </div>
+                  )}
                   {course.matched_skills && course.matched_skills.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
                       {course.matched_skills.map((sk) => (

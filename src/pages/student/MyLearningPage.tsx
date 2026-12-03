@@ -12,7 +12,13 @@ import type {
   QuizResultHistoryItem,
   TopicPerformanceItem,
 } from '../../types/lms';
-import { classifyTopicMastery, formatDurationMinutes } from '../../utils/lms';
+import {
+  COURSE_DIFFICULTY_RANK,
+  classifyTopicMastery,
+  formatDurationMinutes,
+  normalizeCourseDifficulty,
+  resolveCourseBannerStyle,
+} from '../../utils/lms';
 import { formatDateTime } from '../../utils/validation';
 import './MyLearningPage.css';
 
@@ -47,10 +53,28 @@ export function MyLearningPage() {
     loadData();
   }, [loadData]);
 
-  const ongoingItems = items.filter((i) => i.status !== 'completed' && i.progress_percentage < 100);
-  const completedItems = items.filter((i) => i.status === 'completed' || i.progress_percentage >= 100);
+  const sortEnrolledOrderWise = (list: ProgressHistoryItem[]) =>
+    [...list].sort((a, b) => {
+      const catCmp = (a.category || '').localeCompare(b.category || '');
+      if (catCmp !== 0) return catCmp;
+      const diffA = COURSE_DIFFICULTY_RANK[normalizeCourseDifficulty(a.difficulty)];
+      const diffB = COURSE_DIFFICULTY_RANK[normalizeCourseDifficulty(b.difficulty)];
+      if (diffA !== diffB) return diffA - diffB;
+      return (a.title || '').localeCompare(b.title || '');
+    });
+
+  const ongoingItems = sortEnrolledOrderWise(
+    items.filter((i) => i.status !== 'completed' && i.progress_percentage < 100),
+  );
+  const completedItems = sortEnrolledOrderWise(
+    items.filter((i) => i.status === 'completed' || i.progress_percentage >= 100),
+  );
   const visibleItems =
-    tab === 'ongoing' ? ongoingItems : tab === 'completed' ? completedItems : items;
+    tab === 'ongoing'
+      ? ongoingItems
+      : tab === 'completed'
+      ? completedItems
+      : sortEnrolledOrderWise(items);
 
   return (
     <div className="space-y-8">
@@ -131,53 +155,63 @@ export function MyLearningPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {visibleItems.map((item) => {
               const isDone = item.status === 'completed' || item.progress_percentage >= 100;
+              const diffLabel = normalizeCourseDifficulty(item.difficulty);
+              const banner = resolveCourseBannerStyle(item.banner_theme, item.difficulty);
               return (
-                <article key={item.course_id} className="surface-card surface-card-interactive rounded-2xl p-6 space-y-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="text-xs font-medium mb-1 ui-text-muted flex items-center gap-1.5">
-                        <span>
-                          {item.category} · {item.difficulty}
-                        </span>
-                        <span>·</span>
-                        <span className={isDone ? 'text-emerald-400 font-semibold' : ''}>
-                          {isDone ? 'Completed' : 'In Progress'}
-                        </span>
+                <article
+                  key={item.course_id}
+                  className="surface-card surface-card-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
+                >
+                  <div className="h-2 w-full" style={{ background: banner.gradient }} />
+                  <div className="p-6 space-y-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <div className="text-xs font-medium mb-1 ui-text-muted flex flex-wrap items-center gap-1.5">
+                          <span>{item.category}</span>
+                          <span>·</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider surface-subtle ui-text-secondary">
+                            {diffLabel}
+                          </span>
+                          <span>·</span>
+                          <span className={isDone ? 'text-emerald-400 font-semibold' : ''}>
+                            {isDone ? 'Completed' : 'In Progress'}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-lg font-semibold">{item.title}</h3>
                       </div>
-                      <h3 className="font-display text-lg font-semibold">{item.title}</h3>
-                    </div>
-                    <span className="font-mono-tabular text-lg font-bold shrink-0">
-                      {item.progress_percentage}%
-                    </span>
-                  </div>
-
-                  <div>
-                    <div className="my-learning__progress-track w-full h-2 rounded-full overflow-hidden">
-                      <div
-                        className="my-learning__progress-fill h-full rounded-full transition-all"
-                        style={{ width: `${Math.min(100, Math.max(0, item.progress_percentage))}%` }}
-                      />
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-xs font-mono-tabular ui-text-muted">
-                      <span>
-                        {item.completed_topics_count} of {item.total_topics_count} topics complete
+                      <span className="font-mono-tabular text-lg font-bold shrink-0">
+                        {item.progress_percentage}%
                       </span>
-                      <span>Time logged: {formatDurationMinutes(item.time_spent_minutes)}</span>
                     </div>
-                  </div>
 
-                  <div className="my-learning__card-footer pt-2 flex items-center justify-between">
-                    <span className="text-xs font-mono-tabular ui-text-muted">
-                      Updated {formatDateTime(item.updated_at)}
-                    </span>
-                    <Link
-                      to={`/student/courses/${item.course_id}`}
-                      className="gradient-accent-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      {isDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
-                      <span>{isDone ? 'Certificate & Review' : 'Continue'}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </Link>
+                    <div>
+                      <div className="my-learning__progress-track w-full h-2 rounded-full overflow-hidden">
+                        <div
+                          className="my-learning__progress-fill h-full rounded-full transition-all"
+                          style={{ width: `${Math.min(100, Math.max(0, item.progress_percentage))}%` }}
+                        />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between text-xs font-mono-tabular ui-text-muted">
+                        <span>
+                          {item.completed_topics_count} of {item.total_topics_count} topics complete
+                        </span>
+                        <span>Time logged: {formatDurationMinutes(item.time_spent_minutes)}</span>
+                      </div>
+                    </div>
+
+                    <div className="my-learning__card-footer pt-2 flex items-center justify-between">
+                      <span className="text-xs font-mono-tabular ui-text-muted">
+                        Updated {formatDateTime(item.updated_at)}
+                      </span>
+                      <Link
+                        to={`/student/courses/${item.course_id}`}
+                        className="gradient-accent-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        {isDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+                        <span>{isDone ? 'Certificate & Review' : 'Continue'}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </article>
               );

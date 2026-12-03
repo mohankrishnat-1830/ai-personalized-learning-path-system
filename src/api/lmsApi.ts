@@ -209,6 +209,7 @@ export async function updateAdminCourse(
     title: string;
     category: string;
     difficulty: string;
+    banner_theme: string;
     description: string;
     duration_hours: number;
     skills: string[];

@@ -658,12 +658,21 @@ def admin_create_course():
     else:
         skills = []
 
+    difficulty = str(body.get("difficulty", "Moderate")).strip()[:30]
+    default_banner = (
+        "emerald-easy"
+        if difficulty.lower() in ("easy", "beginner")
+        else ("rose-advanced" if difficulty.lower() in ("advanced", "hard") else "indigo-moderate")
+    )
+    banner_theme = str(body.get("banner_theme") or default_banner).strip()[:40]
+
     course_doc = {
         "title": title,
         "slug": slug,
         "description": str(body.get("description", "")).strip()[:500],
         "category": str(body.get("category", "Computer Science")).strip()[:60],
-        "difficulty": str(body.get("difficulty", "Intermediate")).strip()[:30],
+        "difficulty": difficulty,
+        "banner_theme": banner_theme,
         "instructor": str(body.get("instructor") or mgr_name).strip()[:120],
         "cover_image_url": str(body.get("cover_image_url", "")).strip()[:400],
         "skills": skills,
@@ -725,6 +734,8 @@ def admin_update_course(course_id: str):
         updates["category"] = str(body["category"]).strip()[:60]
     if "difficulty" in body:
         updates["difficulty"] = str(body["difficulty"]).strip()[:30]
+    if "banner_theme" in body:
+        updates["banner_theme"] = str(body["banner_theme"]).strip()[:40]
     if "instructor" in body:
         updates["instructor"] = str(body["instructor"]).strip()[:120]
     if "cover_image_url" in body:

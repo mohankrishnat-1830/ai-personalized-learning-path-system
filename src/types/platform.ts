@@ -19,19 +19,29 @@ export interface RecommendedCourseItem {
   title: string;
   category: string;
   difficulty: string;
+  banner_theme?: string;
   skills?: string[];
   matched_skills?: string[];
   match_score?: number;
   match_reason: string;
+  algorithm_breakdown?: {
+    content_tfidf: number;
+    collaborative_knn: number;
+    skill_gap: number;
+    zpd_fit: number;
+  };
 }
 
 export interface MlModelMetrics {
+  model_version?: string;
   algorithm: string;
   cv_r2_mean: number;
   r2_score: number;
   mae: number;
   rmse: number;
   dropout_cv_accuracy?: number;
+  cluster_silhouette?: number;
+  recommender_algorithm?: string;
   training_samples: number;
   feature_count: number;
   candidates?: Array<{ algorithm: string; cv_r2: number }>;
@@ -200,6 +210,9 @@ export interface CodingProblem {
   problem_mode?: 'code' | 'sql';
   course_id?: string | null;
   course_title?: string;
+  module_id?: string | null;
+  module_title?: string;
+  scope?: 'topic' | 'module';
   topic_id?: string | null;
   topic_title?: string;
   topic_order?: number;

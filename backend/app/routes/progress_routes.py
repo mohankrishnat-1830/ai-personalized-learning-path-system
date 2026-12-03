@@ -30,6 +30,7 @@ def get_progress_history():
                     "title": course.get("title"),
                     "category": course.get("category"),
                     "difficulty": course.get("difficulty"),
+                    "banner_theme": course.get("banner_theme", ""),
                     "progress_percentage": enr.get("progress_percentage", 0),
                     "status": enr.get("status", "in_progress"),
                     "completed_topics_count": len((prog or {}).get("completed_topic_ids", [])),

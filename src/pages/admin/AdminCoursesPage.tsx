@@ -22,6 +22,7 @@ import {
 import {
   assignAdminCourseManager,
   createAdminModule,
+  createAdminQuiz,
   createAdminTopic,
   deleteAdminCourse,
   deleteAdminModule,
@@ -33,17 +34,23 @@ import {
   updateAdminCourse,
   updateAdminModule,
 } from '../../api/lmsApi';
-import { fetchCodingProblems } from '../../api/practiceApi';
+import { createAdminCodingProblem, fetchCodingProblems } from '../../api/practiceApi';
 import { extractApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import type { CourseItem, ManagerAccount } from '../../types/auth';
 import type { CourseModule, Quiz, ResourceItem, Topic } from '../../types/lms';
 import type { CodingProblem } from '../../types/platform';
+import {
+  COURSE_BANNER_THEMES,
+  normalizeCourseDifficulty,
+  resolveCourseBannerStyle,
+} from '../../utils/lms';
 import { formatShortDate } from '../../utils/validation';
 import './AdminCoursesPage.css';
 
 export function AdminCoursesPage() {
   const { user: currentUser, hasPermission } = useAuth();
+  const canManageCourses = hasPermission('courses.manage') || hasPermission('curriculum.manage');
   const canAssignManager = hasPermission('managers.assign');
   const canManageTopics = hasPermission('topics.manage') || hasPermission('curriculum.manage');
   const canManageQuizzes = hasPermission('quizzes.manage') || hasPermission('assessments.manage');
@@ -57,7 +64,8 @@ export function AdminCoursesPage() {
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Database Systems');
-  const [difficulty, setDifficulty] = useState('Intermediate');
+  const [difficulty, setDifficulty] = useState('Moderate');
+  const [bannerTheme, setBannerTheme] = useState('indigo-moderate');
   const [durationHours, setDurationHours] = useState(12);
   const [skillsInput, setSkillsInput] = useState('SQL, Relational Modeling, Indexing');
   const [coverImageUrl, setCoverImageUrl] = useState('');
@@ -71,12 +79,28 @@ export function AdminCoursesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
-  const [editDifficulty, setEditDifficulty] = useState('Intermediate');
+  const [editDifficulty, setEditDifficulty] = useState('Moderate');
+  const [editBannerTheme, setEditBannerTheme] = useState('indigo-moderate');
   const [editDurationHours, setEditDurationHours] = useState(12);
   const [editSkillsInput, setEditSkillsInput] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editCopyrightOwner, setEditCopyrightOwner] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
+
+  // A-to-Z Studio Inline Checkpoint / Topic Quiz / Multi-Coding Question Builders
+  const [inlineFormTarget, setInlineFormTarget] = useState<{
+    kind: 'topic_quiz' | 'topic_lab' | 'module_quiz' | 'module_lab';
+    id: string;
+    moduleId?: string;
+    label: string;
+  } | null>(null);
+  const [inlineTitle, setInlineTitle] = useState('');
+  const [inlineDesc, setInlineDesc] = useState('');
+  const [inlineDifficulty, setInlineDifficulty] = useState('Moderate');
+  const [inlineLabMode, setInlineLabMode] = useState<'code' | 'sql'>('code');
+  const [inlineInput, setInlineInput] = useState('4 5');
+  const [inlineExpected, setInlineExpected] = useState('9');
+  const [savingInline, setSavingInline] = useState(false);
 
   // A-to-Z Curriculum Studio State (Modules -> Topics -> Videos/PDFs -> Quizzes -> Coding Labs)
   const [modulesCourse, setModulesCourse] = useState<CourseItem | null>(null);
@@ -154,6 +178,7 @@ export function AdminCoursesPage() {
         title: title.trim(),
         category: category.trim() || 'Computer Science',
         difficulty,
+        banner_theme: bannerTheme,
         duration_hours: durationHours,
         skills,
         cover_image_url: coverImageUrl.trim() || undefined,
@@ -167,7 +192,7 @@ export function AdminCoursesPage() {
       setTitle('');
       setDescription('');
       setCoverImageUrl('');
-      setStatusMessage(`Course "${created.title}" created & assigned.`);
+      setStatusMessage(`Course "${created.title}" (${difficulty}) created with banner "${bannerTheme}".`);
     } catch (err) {
       setError(extractApiError(err, 'Unable to create course.'));
     } finally {
@@ -176,10 +201,12 @@ export function AdminCoursesPage() {
   };
 
   const startEdit = (course: CourseItem) => {
+    const normalized = normalizeCourseDifficulty(course.difficulty);
     setEditingId(course._id);
     setEditTitle(course.title);
     setEditCategory(course.category);
-    setEditDifficulty(course.difficulty);
+    setEditDifficulty(normalized);
+    setEditBannerTheme(course.banner_theme || resolveCourseBannerStyle(undefined, normalized).id);
     setEditDurationHours(course.duration_hours ?? 12);
     setEditSkillsInput((course.skills || []).join(', '));
     setEditDescription(course.description || '');
@@ -199,6 +226,7 @@ export function AdminCoursesPage() {
         title: editTitle.trim(),
         category: editCategory.trim() || 'Computer Science',
         difficulty: editDifficulty,
+        banner_theme: editBannerTheme,
         duration_hours: editDurationHours,
         skills: editSkillsInput
           .split(',')
@@ -215,6 +243,7 @@ export function AdminCoursesPage() {
                 title: updated.title,
                 category: updated.category,
                 difficulty: updated.difficulty,
+                banner_theme: updated.banner_theme,
                 duration_hours: updated.duration_hours,
                 skills: updated.skills,
                 description: updated.description,
@@ -350,6 +379,94 @@ export function AdminCoursesPage() {
     }
   };
 
+  const openInlineCheckpointBuilder = (
+    kind: 'topic_quiz' | 'topic_lab' | 'module_quiz' | 'module_lab',
+    id: string,
+    label: string,
+    moduleId?: string,
+  ) => {
+    setInlineFormTarget({ kind, id, moduleId, label });
+    setInlineTitle(
+      kind === 'module_quiz'
+        ? `${label} — Module Checkpoint Quiz`
+        : kind === 'module_lab'
+          ? `${label} — Module Checkpoint Lab`
+          : kind === 'topic_quiz'
+            ? `${label} Quiz`
+            : `${label} Coding Challenge`,
+    );
+    setInlineDesc(
+      kind.endsWith('quiz')
+        ? `Assesses mastery of ${label}.`
+        : `Solve the coding challenge for ${label} reading inputs from standard input.`,
+    );
+    setInlineDifficulty(normalizeCourseDifficulty(modulesCourse?.difficulty));
+    setInlineLabMode('code');
+    setInlineInput('4 5');
+    setInlineExpected('9');
+  };
+
+  const handleSaveInlineCheckpoint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modulesCourse || !inlineFormTarget || inlineTitle.trim().length < 3) return;
+    setSavingInline(true);
+    setError(null);
+    try {
+      if (inlineFormTarget.kind === 'topic_quiz' || inlineFormTarget.kind === 'module_quiz') {
+        const isModule = inlineFormTarget.kind === 'module_quiz';
+        const createdQuiz = await createAdminQuiz({
+          course_id: modulesCourse._id,
+          module_id: isModule ? inlineFormTarget.id : inlineFormTarget.moduleId,
+          topic_id: isModule ? undefined : inlineFormTarget.id,
+          scope: isModule ? 'module' : 'topic',
+          passing_score: 60,
+          title: inlineTitle.trim(),
+          description: inlineDesc.trim() || `Checkpoint quiz for ${inlineFormTarget.label}`,
+          difficulty: inlineDifficulty,
+          time_limit_minutes: isModule ? 20 : 12,
+          originality_attested: true,
+        });
+        setStudioQuizzes((prev) => [...prev, createdQuiz]);
+        setStatusMessage(`Added ${isModule ? 'Module Checkpoint' : 'Topic'} Quiz "${createdQuiz.title}".`);
+      } else {
+        const isModule = inlineFormTarget.kind === 'module_lab';
+        const createdLab = await createAdminCodingProblem({
+          title: inlineTitle.trim(),
+          topic: inlineFormTarget.label,
+          difficulty: inlineDifficulty,
+          description:
+            inlineDesc.trim().length >= 10
+              ? inlineDesc.trim()
+              : `Write a verified solution for ${inlineTitle.trim()} matching the expected output.`,
+          constraints: 'Time limit: 3s · Isolated Sandbox',
+          marks: isModule ? 100 : 50,
+          course_id: modulesCourse._id,
+          module_id: isModule ? inlineFormTarget.id : inlineFormTarget.moduleId,
+          topic_id: isModule ? undefined : inlineFormTarget.id,
+          scope: isModule ? 'module' : 'topic',
+          problem_mode: inlineLabMode,
+          test_cases: [
+            {
+              input: inlineInput,
+              expected_output: inlineExpected,
+              is_hidden: false,
+            },
+          ],
+          originality_attested: true,
+        });
+        setStudioLabs((prev) => [...prev, createdLab]);
+        setStatusMessage(
+          `Added ${isModule ? 'Module Checkpoint' : 'Topic'} Coding Question "${createdLab.title}".`,
+        );
+      }
+      setInlineFormTarget(null);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to create checkpoint item inside A-to-Z Studio.'));
+    } finally {
+      setSavingInline(false);
+    }
+  };
+
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modulesCourse || newModTitle.trim().length < 2) return;
@@ -478,6 +595,34 @@ export function AdminCoursesPage() {
         </div>
       )}
 
+      {/* Role-Based Admin Access Matrix Bar */}
+      <div className="surface-card rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span className="font-semibold ui-text-secondary">
+          Delegated Permissions ({currentUser?.role_label || currentUser?.role}):
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { label: 'Courses & Banners', ok: canManageCourses },
+            { label: 'Modules & Topics', ok: canManageTopics },
+            { label: 'Quizzes & Checkpoints', ok: canManageQuizzes },
+            { label: 'Coding / SQL Labs', ok: canManageCoding },
+            { label: 'Assign Owners', ok: canAssignManager },
+          ].map((perm) => (
+            <span
+              key={perm.label}
+              className={`px-2.5 py-1 rounded-lg font-medium border ${
+                perm.ok
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
+                  : 'border-[var(--border-hairline)] ui-text-muted opacity-70'
+              }`}
+            >
+              {perm.ok ? '✓ ' : '✕ '}
+              {perm.label}
+            </span>
+          ))}
+        </div>
+      </div>
+
       {statusMessage && (
         <div
           role="status"
@@ -488,15 +633,36 @@ export function AdminCoursesPage() {
         </div>
       )}
 
+      {canManageCourses && (
       <form onSubmit={handleCreate} className="surface-card rounded-2xl p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-semibold">Create Course &amp; Assign Ownership</div>
+          <div className="text-sm font-semibold">Create Course, Banner &amp; Assign Ownership</div>
           <span className="text-[11px] ui-text-muted flex items-center gap-1">
             <Scale className="w-3.5 h-3.5" /> Copyright &amp; License Required
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Live Course Banner Preview */}
+        <div
+          className="rounded-xl p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-white/10 shadow-sm"
+          style={{ background: resolveCourseBannerStyle(bannerTheme, difficulty).gradient }}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider opacity-90">
+              <span>{category || 'Subject'}</span>
+              <span>·</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/20 text-white">{difficulty}</span>
+            </div>
+            <div className="font-display text-lg font-bold truncate">
+              {title.trim() || 'Course Banner Preview — Multi-Module Subject Track'}
+            </div>
+          </div>
+          <div className="text-[11px] font-mono-tabular opacity-90 shrink-0">
+            {durationHours}h · Banner: {resolveCourseBannerStyle(bannerTheme, difficulty).label}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <input
             type="text"
             aria-label="Course title"
@@ -511,18 +677,34 @@ export function AdminCoursesPage() {
             aria-label="Course category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            placeholder="Category"
+            placeholder="Subject / Category"
             className="ui-field px-3.5 py-2 text-sm rounded-lg outline-none"
           />
           <select
             aria-label="Difficulty"
             value={difficulty}
-            onChange={(e) => setDifficulty(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDifficulty(next);
+              setBannerTheme(resolveCourseBannerStyle(undefined, next).id);
+            }}
             className="ui-field px-3.5 py-2 text-sm rounded-lg outline-none"
           >
-            <option value="Beginner">Beginner</option>
-            <option value="Intermediate">Intermediate</option>
-            <option value="Advanced">Advanced</option>
+            <option value="Easy">Easy (Foundations)</option>
+            <option value="Moderate">Moderate (Applied)</option>
+            <option value="Advanced">Advanced (Mastery)</option>
+          </select>
+          <select
+            aria-label="Course banner theme"
+            value={bannerTheme}
+            onChange={(e) => setBannerTheme(e.target.value)}
+            className="ui-field px-3.5 py-2 text-xs rounded-lg outline-none"
+          >
+            {COURSE_BANNER_THEMES.map((b) => (
+              <option key={b.id} value={b.id}>
+                Banner: {b.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -617,6 +799,7 @@ export function AdminCoursesPage() {
           </button>
         </div>
       </form>
+      )}
 
       <div className="surface-card rounded-2xl overflow-hidden">
         {loading ? (
@@ -702,12 +885,28 @@ export function AdminCoursesPage() {
                             <select
                               aria-label="Edit course difficulty"
                               value={editDifficulty}
-                              onChange={(e) => setEditDifficulty(e.target.value)}
+                              onChange={(e) => {
+                                const next = e.target.value;
+                                setEditDifficulty(next);
+                                setEditBannerTheme(resolveCourseBannerStyle(undefined, next).id);
+                              }}
                               className="ui-field w-full px-2.5 py-1.5 text-xs rounded-lg outline-none"
                             >
-                              <option value="Beginner">Beginner</option>
-                              <option value="Intermediate">Intermediate</option>
+                              <option value="Easy">Easy</option>
+                              <option value="Moderate">Moderate</option>
                               <option value="Advanced">Advanced</option>
+                            </select>
+                            <select
+                              aria-label="Edit course banner theme"
+                              value={editBannerTheme}
+                              onChange={(e) => setEditBannerTheme(e.target.value)}
+                              className="ui-field w-full px-2.5 py-1.5 text-xs rounded-lg outline-none"
+                            >
+                              {COURSE_BANNER_THEMES.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.label}
+                                </option>
+                              ))}
                             </select>
                             <input
                               type="number"
@@ -810,17 +1009,18 @@ export function AdminCoursesPage() {
                             <button
                               type="button"
                               onClick={() => startEdit(course)}
+                              disabled={!canManageCourses}
                               aria-label={`Edit ${course.title}`}
-                              className="ui-btn-outline admin-courses__action-icon rounded-lg cursor-pointer"
+                              className="ui-btn-outline admin-courses__action-icon rounded-lg cursor-pointer disabled:opacity-40"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              disabled={savingId === course._id}
+                              disabled={savingId === course._id || !canManageCourses}
                               onClick={() => handleDelete(course)}
                               aria-label={`Delete ${course.title}`}
-                              className="ui-btn-outline admin-courses__action-icon rounded-lg text-red-400 cursor-pointer"
+                              className="ui-btn-outline admin-courses__action-icon rounded-lg text-red-400 cursor-pointer disabled:opacity-40"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1061,7 +1261,7 @@ export function AdminCoursesPage() {
                       </div>
                     )}
 
-                    {/* Nested Topics -> Videos/PDFs -> Quizzes -> Coding Labs */}
+                    {/* Nested Topics -> Videos/PDFs -> Quizzes -> Multiple Coding Labs */}
                     <div className="pl-3 border-l-2 border-[var(--border-strong)] space-y-2">
                       {modTopics.length === 0 ? (
                         <div className="ui-text-muted italic">
@@ -1072,71 +1272,212 @@ export function AdminCoursesPage() {
                           const tVids = studioVideos.filter((v) => v.topic_id === t.id).length;
                           const tPdfs = studioPdfs.filter((p) => p.topic_id === t.id).length;
                           const tQuizzes = studioQuizzes.filter((q) => q.topic_id === t.id && q.scope !== 'module');
-                          const tLabs = studioLabs.filter((l) => l.topic_id === t.id);
+                          const tLabs = studioLabs.filter((l) => l.topic_id === t.id && l.scope !== 'module');
                           return (
                             <div
                               key={t.id}
-                              className="p-2.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-hairline)] flex flex-col md:flex-row md:items-center justify-between gap-2"
+                              className="p-2.5 rounded-lg bg-[var(--surface-card)] border border-[var(--border-hairline)] space-y-2"
                             >
-                              <div>
-                                <div className="font-semibold">
-                                  {tIdx + 1}. {t.title}
-                                  <span className="ml-2 font-mono-tabular text-[11px] ui-text-muted">
-                                    ({t.difficulty} · {t.estimated_minutes}m)
-                                  </span>
+                              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-semibold">
+                                    {tIdx + 1}. {t.title}
+                                    <span className="ml-2 font-mono-tabular text-[11px] ui-text-muted">
+                                      ({normalizeCourseDifficulty(t.difficulty)} · {t.estimated_minutes}m)
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] ui-text-muted mt-0.5 flex flex-wrap items-center gap-2">
+                                    <span>{tVids} Video(s)</span>
+                                    <span>·</span>
+                                    <span>{tPdfs} PDF(s)</span>
+                                    <span>·</span>
+                                    <span>{tQuizzes.length} Quiz(zes)</span>
+                                    <span>·</span>
+                                    <span>{tLabs.length} Coding/SQL Question(s)</span>
+                                  </div>
                                 </div>
-                                <div className="text-[11px] ui-text-muted mt-0.5 flex flex-wrap items-center gap-2">
-                                  <span>{tVids} Video(s)</span>
-                                  <span>·</span>
-                                  <span>{tPdfs} PDF(s)</span>
-                                  <span>·</span>
-                                  <span>{tQuizzes.length} Quiz(zes)</span>
-                                  <span>·</span>
-                                  <span>{tLabs.length} Coding/SQL Lab(s)</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {canManageTopics && (
+                                    <Link
+                                      to={`/admin/topics?course_id=${modulesCourse._id}`}
+                                      className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold"
+                                    >
+                                      Media
+                                    </Link>
+                                  )}
+                                  {canManageQuizzes && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openInlineCheckpointBuilder('topic_quiz', t.id, t.title, mod.id)}
+                                      className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      + Topic Quiz
+                                    </button>
+                                  )}
+                                  {canManageCoding && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openInlineCheckpointBuilder('topic_lab', t.id, t.title, mod.id)}
+                                      className="ui-btn-primary px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      + Coding Question
+                                    </button>
+                                  )}
                                 </div>
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {canManageTopics && (
-                                  <Link
-                                    to={`/admin/topics?course_id=${modulesCourse._id}`}
-                                    className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold"
-                                  >
-                                    Manage Media
-                                  </Link>
-                                )}
-                                {canManageQuizzes && (
-                                  <Link
-                                    to="/admin/quizzes"
-                                    className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold"
-                                  >
-                                    Manage Quiz
-                                  </Link>
-                                )}
-                                {canManageCoding && (
-                                  <Link
-                                    to="/admin/coding-lab"
-                                    className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold"
-                                  >
-                                    Manage Lab
-                                  </Link>
-                                )}
-                              </div>
+                              {(tQuizzes.length > 0 || tLabs.length > 0) && (
+                                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                  {tQuizzes.map((qz) => (
+                                    <span key={qz.id} className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300">
+                                      Quiz: {qz.title}
+                                    </span>
+                                  ))}
+                                  {tLabs.map((lb) => (
+                                    <span key={lb.id} className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">
+                                      Code ({lb.problem_mode === 'sql' ? 'SQL' : 'Multi-Lang'}): {lb.title}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })
                       )}
-                      {modQuiz && (
-                        <div className="p-2.5 rounded-lg bg-[var(--accent-soft)]/35 border border-[var(--border-hairline)] flex items-center justify-between gap-2">
-                          <span className="font-semibold">
-                            Module Assessment: {modQuiz.title} ({modQuiz.passing_score ?? 60}% pass)
-                          </span>
-                          {canManageQuizzes && (
-                            <Link to="/admin/quizzes" className="text-[11px] font-semibold ui-text-accent hover:underline">
-                              Edit in Quiz Bank
-                            </Link>
-                          )}
-                        </div>
-                      )}
+
+                      {/* Module Checkpoints Strip: Quiz + Module Coding Lab Checkpoints */}
+                      {(() => {
+                        const modCheckpointLabs = studioLabs.filter(
+                          (l) => l.module_id === mod.id && (l.scope === 'module' || !l.topic_id),
+                        );
+                        return (
+                          <div className="p-3 rounded-lg bg-[var(--accent-soft)]/30 border border-[var(--border-hairline)] space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[11px] uppercase tracking-wider ui-text-accent">
+                                Module {idx + 1} Checkpoints (Quiz + Coding Lab)
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {canManageQuizzes && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openInlineCheckpointBuilder('module_quiz', mod.id, mod.title)}
+                                    className="ui-btn-outline px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    + Module Checkpoint Quiz
+                                  </button>
+                                )}
+                                {canManageCoding && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openInlineCheckpointBuilder('module_lab', mod.id, mod.title)}
+                                    className="ui-btn-primary px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    + Module Checkpoint Lab
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2 text-[11px]">
+                              {modQuiz ? (
+                                <span className="px-2.5 py-1 rounded bg-[var(--surface-card)] border border-[var(--border-hairline)] font-medium">
+                                  Checkpoint Quiz: {modQuiz.title} ({modQuiz.passing_score ?? 60}% pass)
+                                </span>
+                              ) : (
+                                <span className="ui-text-muted">No module checkpoint quiz yet.</span>
+                              )}
+                              {modCheckpointLabs.map((ml) => (
+                                <span
+                                  key={ml.id}
+                                  className="px-2.5 py-1 rounded bg-[var(--surface-card)] border border-[var(--border-hairline)] font-medium ui-text-cyan"
+                                >
+                                  Checkpoint Lab: {ml.title} ({ml.marks ?? 100} pts)
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {inlineFormTarget &&
+                        (inlineFormTarget.id === mod.id || inlineFormTarget.moduleId === mod.id) && (
+                          <form
+                            onSubmit={handleSaveInlineCheckpoint}
+                            className="p-3.5 rounded-xl bg-[var(--surface-card)] border border-indigo-500/40 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold ui-text-cyan">
+                              <span>
+                                Add {inlineFormTarget.kind.replace('_', ' ')} for "{inlineFormTarget.label}"
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setInlineFormTarget(null)}
+                                className="ui-btn-outline px-2 py-0.5 rounded text-[11px] cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                required
+                                value={inlineTitle}
+                                onChange={(e) => setInlineTitle(e.target.value)}
+                                placeholder="Title"
+                                className="ui-field sm:col-span-2 px-2.5 py-1.5 rounded-lg outline-none text-xs"
+                              />
+                              <select
+                                value={inlineDifficulty}
+                                onChange={(e) => setInlineDifficulty(e.target.value)}
+                                className="ui-field px-2.5 py-1.5 rounded-lg outline-none text-xs"
+                              >
+                                <option value="Easy">Easy</option>
+                                <option value="Moderate">Moderate</option>
+                                <option value="Advanced">Advanced</option>
+                              </select>
+                            </div>
+                            <input
+                              type="text"
+                              value={inlineDesc}
+                              onChange={(e) => setInlineDesc(e.target.value)}
+                              placeholder="Problem statement or quiz description"
+                              className="ui-field w-full px-2.5 py-1.5 rounded-lg outline-none text-xs"
+                            />
+                            {inlineFormTarget.kind.endsWith('lab') && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select
+                                  value={inlineLabMode}
+                                  onChange={(e) => setInlineLabMode(e.target.value as 'code' | 'sql')}
+                                  className="ui-field px-2.5 py-1.5 rounded-lg outline-none text-xs"
+                                >
+                                  <option value="code">Multi-Language Code</option>
+                                  <option value="sql">SQL Query Lab</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  value={inlineInput}
+                                  onChange={(e) => setInlineInput(e.target.value)}
+                                  placeholder="Sample stdin input"
+                                  className="ui-field px-2.5 py-1.5 rounded-lg outline-none text-xs font-mono-tabular"
+                                />
+                                <input
+                                  type="text"
+                                  value={inlineExpected}
+                                  onChange={(e) => setInlineExpected(e.target.value)}
+                                  placeholder="Expected stdout"
+                                  className="ui-field px-2.5 py-1.5 rounded-lg outline-none text-xs font-mono-tabular"
+                                />
+                              </div>
+                            )}
+                            <div className="flex justify-end">
+                              <button
+                                type="submit"
+                                disabled={savingInline}
+                                className="gradient-accent-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {savingInline ? 'Saving...' : 'Save to Course'}
+                              </button>
+                            </div>
+                          </form>
+                        )}
                     </div>
                   </div>
                 );

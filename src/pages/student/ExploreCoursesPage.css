@@ -13,3 +13,7 @@
   border-top: 1px solid var(--border-hairline);
   color: var(--text-muted);
 }
+
+.explore-courses__subject-header {
+  border-bottom: 1px solid var(--border-hairline);
+}

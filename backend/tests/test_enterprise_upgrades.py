@@ -339,7 +339,7 @@ def test_ml_engine_training_recommendations_referrals_and_privacy(client):
     metrics = train_res.get_json()["data"]["metrics"]
     assert metrics["cv_r2_mean"] >= 0.85
     assert metrics["training_samples"] >= 540
-    assert len(metrics["candidates"]) == 3
+    assert len(metrics["candidates"]) >= 5
 
     status_res = tc.get("/api/v1/ai/model-status", headers=s_hdr)
     assert status_res.status_code == 200

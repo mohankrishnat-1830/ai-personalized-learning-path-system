@@ -33,6 +33,7 @@ import {
 } from '../../api/lmsApi';
 import { extractApiError } from '../../api/client';
 import type { CourseDetailData, Topic } from '../../types/lms';
+import type { CodingProblem } from '../../types/platform';
 import {
   ALLOWED_VIDEO_SPEEDS,
   clampVideoPlaybackRate,
@@ -40,6 +41,8 @@ import {
   extractYouTubeVideoId,
   formatDurationMinutes,
   isDirectVideoFile,
+  normalizeCourseDifficulty,
+  resolveCourseBannerStyle,
   toEmbedVideoUrl,
 } from '../../utils/lms';
 import { formatShortDate } from '../../utils/validation';
@@ -207,6 +210,7 @@ export function CourseDetailPage() {
       order: number;
       topics: Topic[];
       moduleQuiz?: (typeof quizzes)[number] | null;
+      moduleLabs?: CodingProblem[];
       isCompleted?: boolean;
     }> = modules
       .slice()
@@ -223,6 +227,11 @@ export function CourseDetailPage() {
           mod.module_quiz ||
           quizzes.find((q) => q.scope === 'module' && q.module_id === mod.id) ||
           null,
+        moduleLabs:
+          mod.module_coding_labs ||
+          (detail.coding_problems || []).filter(
+            (cp) => cp.module_id === mod.id && (cp.scope === 'module' || !cp.topic_id),
+          ),
         isCompleted: mod.is_completed,
       }));
 
@@ -234,6 +243,7 @@ export function CourseDetailPage() {
         order: modules.length + 1,
         topics: unassignedTopics.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
         moduleQuiz: null,
+        moduleLabs: [],
         isCompleted: unassignedTopics.every((t) => completedSet.has(t.id)),
       });
     }
@@ -280,6 +290,7 @@ export function CourseDetailPage() {
     quizzes,
     coding_problems = [],
     pending_course_interview,
+    completion_assignment,
     completion_eligibility,
     enrollment,
     progress,
@@ -288,6 +299,7 @@ export function CourseDetailPage() {
   const videoDoneIds = progress.video_completed_topic_ids || [];
   const quizDoneIds = progress.quiz_completed_topic_ids || [];
   const codingDoneIds = progress.coding_completed_topic_ids || [];
+  const passedCodingSet = new Set(progress.passed_coding_problem_ids || []);
   const completedSet = new Set(progress.completed_topic_ids || []);
 
   const nextRecommendedTopic =
@@ -320,7 +332,9 @@ export function CourseDetailPage() {
     const topicVideos = videos.filter((v) => v.topic_id === topic.id);
     const topicPdfs = pdfs.filter((p) => p.topic_id === topic.id);
     const topicQuizzes = quizzes.filter((q) => q.topic_id === topic.id && q.scope !== 'module');
-    const topicLabs = coding_problems.filter((cp) => cp.topic_id === topic.id);
+    const topicLabs = coding_problems.filter(
+      (cp) => cp.topic_id === topic.id && cp.scope !== 'module',
+    );
 
     const stepState = computeTopicStepState({
       topicId: topic.id,
@@ -693,7 +707,7 @@ export function CourseDetailPage() {
                         {lab.difficulty}
                       </div>
                     </div>
-                    {stepState.codingDone && (
+                    {(passedCodingSet.has(lab.id) || stepState.codingDone) && (
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                     )}
                   </div>
@@ -735,13 +749,24 @@ export function CourseDetailPage() {
           <span>Back to Explore Courses</span>
         </Link>
 
-        <section className="enterprise-hero-gradient rounded-2xl p-6 sm:p-7 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-            <div className="space-y-2">
-              <div className="text-xs font-medium ui-text-muted flex flex-wrap items-center gap-2">
-                <span>
-                  {course.category} · {course.difficulty} · Instructor: {course.instructor}
-                </span>
+        <section className="enterprise-hero-gradient rounded-2xl overflow-hidden">
+          <div
+            className="h-2.5 w-full"
+            style={{
+              background: resolveCourseBannerStyle(course.banner_theme, course.difficulty).gradient,
+            }}
+          />
+          <div className="p-6 sm:p-7 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+              <div className="space-y-2">
+                <div className="text-xs font-medium ui-text-muted flex flex-wrap items-center gap-2">
+                  <span>{course.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider surface-subtle ui-text-primary">
+                    {normalizeCourseDifficulty(course.difficulty)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>Instructor: {course.instructor}</span>
                 {typeof course.duration_hours === 'number' && course.duration_hours > 0 && (
                   <span className="course-detail__meta-pill">
                     <Clock className="w-3.5 h-3.5" />
@@ -825,6 +850,7 @@ export function CourseDetailPage() {
               />
             </div>
           )}
+          </div>
         </section>
       </div>
 
@@ -905,10 +931,13 @@ export function CourseDetailPage() {
                   (acc, t) => acc + quizzes.filter((q) => q.topic_id === t.id && q.scope !== 'module').length,
                   0,
                 ) + (group.moduleQuiz ? 1 : 0);
-              const moduleLabCount = group.topics.reduce(
-                (acc, t) => acc + coding_problems.filter((cp) => cp.topic_id === t.id).length,
-                0,
-              );
+              const moduleLabCount =
+                group.topics.reduce(
+                  (acc, t) =>
+                    acc +
+                    coding_problems.filter((cp) => cp.topic_id === t.id && cp.scope !== 'module').length,
+                  0,
+                ) + (group.moduleLabs?.length || 0);
 
               return (
                 <div key={group.id} className="course-detail__module-card rounded-2xl overflow-hidden">
@@ -965,7 +994,9 @@ export function CourseDetailPage() {
                         const topicQuizzes = quizzes.filter(
                           (q) => q.topic_id === topic.id && q.scope !== 'module',
                         );
-                        const topicLabs = coding_problems.filter((cp) => cp.topic_id === topic.id);
+                        const topicLabs = coding_problems.filter(
+                          (cp) => cp.topic_id === topic.id && cp.scope !== 'module',
+                        );
                         const stepState = computeTopicStepState({
                           topicId: topic.id,
                           hasVideos: topicVideos.length > 0,
@@ -1097,7 +1128,7 @@ export function CourseDetailPage() {
                               )}
                               {enrollment && stepState.codingUnlocked && topicLabs[0] && (
                                 <Link
-                                  to={`/student/coding-lab?problemId=${topicLabs[0].id}`}
+                                  to={`/student/coding-lab?courseId=${course.id}&topicId=${topic.id}&problemId=${topicLabs[0].id}`}
                                   className="ui-btn-outline px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap"
                                 >
                                   Lab
@@ -1132,11 +1163,131 @@ export function CourseDetailPage() {
                           )}
                         </div>
                       )}
+
+                      {group.moduleLabs &&
+                        group.moduleLabs.map((mLab) => (
+                          <div
+                            key={mLab.id}
+                            className="course-detail__syllabus-row p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-cyan-500/5"
+                          >
+                            <div className="flex items-center gap-3">
+                              <Code2 className="w-4 h-4 ui-text-cyan shrink-0" />
+                              <div>
+                                <div className="text-xs font-bold flex items-center gap-2">
+                                  <span>Module Checkpoint Lab: {mLab.title}</span>
+                                  {passedCodingSet.has(mLab.id) && (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[11px] ui-text-muted font-mono-tabular">
+                                  {mLab.problem_mode === 'sql' ? 'SQL Lab' : 'Multi-Language Coding Lab'} ·{' '}
+                                  {mLab.difficulty}
+                                </div>
+                              </div>
+                            </div>
+                            {enrollment && (
+                              <Link
+                                to={`/student/coding-lab?courseId=${course.id}&problemId=${mLab.id}`}
+                                className="ui-btn-primary px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+                              >
+                                <Code2 className="w-3.5 h-3.5" />
+                                <span>{passedCodingSet.has(mLab.id) ? 'Review Lab' : 'Open Checkpoint Lab'}</span>
+                              </Link>
+                            )}
+                          </div>
+                        ))}
                     </div>
                   )}
                 </div>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {enrollment && (completion_assignment || pending_course_interview || enrollment.status === 'completed') && (
+        <section className="surface-card rounded-2xl p-6 space-y-4 border border-indigo-500/30 bg-indigo-500/5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold flex items-center gap-2">
+                <Award className="w-5 h-5 ui-text-cyan" />
+                <span>Auto-Assigned Course Completion Capstones</span>
+              </h2>
+              <p className="text-xs ui-text-muted mt-0.5">
+                Completing all modules automatically assigns your Capstone Coding Lab, Mock Test, and AI Voice Interview.
+              </p>
+            </div>
+            {completion_assignment?.status && (
+              <span className="text-[11px] font-mono-tabular uppercase tracking-wider px-2.5 py-1 rounded-lg surface-subtle ui-text-secondary self-start sm:self-auto">
+                Status: {completion_assignment.status}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="surface-subtle rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider ui-text-cyan">
+                  1. Capstone Coding Lab
+                </div>
+                <div className="text-sm font-semibold mt-1">
+                  {completion_assignment?.assigned_coding_problem_title || `${course.title} Capstone Lab`}
+                </div>
+              </div>
+              {completion_assignment?.assigned_coding_problem_id ? (
+                <Link
+                  to={`/student/coding-lab?courseId=${course.id}&problemId=${completion_assignment.assigned_coding_problem_id}`}
+                  className="ui-btn-primary px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>Open Assigned Lab</span>
+                </Link>
+              ) : (
+                <Link
+                  to={`/student/coding-lab?courseId=${course.id}`}
+                  className="ui-btn-outline px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>Explore Course Labs</span>
+                </Link>
+              )}
+            </div>
+
+            <div className="surface-subtle rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider ui-text-accent">
+                  2. Course Mock Test
+                </div>
+                <div className="text-sm font-semibold mt-1">
+                  {completion_assignment?.assigned_mock_test_title || `${course.title} Completion Mock Test`}
+                </div>
+              </div>
+              <Link
+                to="/student/mock-tests"
+                className="gradient-accent-btn px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Launch Assigned Mock Test</span>
+              </Link>
+            </div>
+
+            <div className="surface-subtle rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                  3. AI Voice Interview
+                </div>
+                <div className="text-sm font-semibold mt-1">
+                  {course.title} Technical &amp; Conceptual Oral Defense
+                </div>
+              </div>
+              <Link
+                to={`/student/ai-interview?courseId=${course.id}`}
+                className="ui-btn-outline px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Start AI Voice Interview</span>
+              </Link>
+            </div>
           </div>
         </section>
       )}

@@ -35,6 +35,11 @@ def ctx():
         "proctoring_events",
         "audit_logs",
         "notifications",
+        "modules",
+        "course_modules",
+        "course_completion_assignments",
+        "mock_tests",
+        "interview_triggers",
     ):
         db[col].delete_many({})
 
@@ -288,3 +293,154 @@ def test_video_watch_percentage_incremental_and_unlock(ctx):
     d_done = res_done.get_json()["data"]
     assert d_done["watch_percentage"] == 92.0
     assert d_done["video_completed"] is True
+
+
+def test_course_banner_difficulty_ordering_and_completion_auto_assign(ctx):
+    c, db = ctx["client"], ctx["db"]
+
+    # Admin creates Easy, Advanced, and Moderate courses under "Systems" to test Easy -> Moderate -> Advanced sort
+    for title, slug, diff, banner in [
+        ("Systems Mastery", "sys-adv", "Advanced", "rose-advanced"),
+        ("Systems Basics", "sys-easy", "Easy", "emerald-easy"),
+        ("Systems Internals", "sys-mod", "Moderate", "indigo-moderate"),
+    ]:
+        res = c.post(
+            "/api/v1/admin/courses",
+            json={
+                "title": title,
+                "slug": slug,
+                "category": "Systems",
+                "difficulty": diff,
+                "banner_theme": banner,
+                "description": f"{title} structured course.",
+                "instructor": "Prof. Test",
+                "is_published": True,
+                "originality_attested": True,
+            },
+            headers=ctx["admin"],
+        )
+        assert res.status_code == 201
+        created = res.get_json()["data"]["course"]
+        assert created["banner_theme"] == banner
+
+    cat_res = c.get("/api/v1/courses?category=Systems&limit=20", headers=ctx["student"])
+    assert cat_res.status_code == 200
+    sys_courses = cat_res.get_json()["data"]["courses"]
+    assert [x["difficulty"] for x in sys_courses] == ["Easy", "Moderate", "Advanced"]
+
+    # Create a full course with Module -> Topic -> 2 Coding Questions (A & B) -> Enroll -> Complete both -> Auto-Assign
+    mc_res = c.post(
+        "/api/v1/admin/courses",
+        json={
+            "title": "Python Lab Flow",
+            "slug": "python-lab-flow",
+            "category": "Programming",
+            "difficulty": "Easy",
+            "banner_theme": "emerald-easy",
+            "description": "Tests multi-problem coding gate and auto-assigned completion.",
+            "is_published": True,
+            "originality_attested": True,
+        },
+        headers=ctx["admin"],
+    )
+    assert mc_res.status_code == 201
+    c_obj = mc_res.get_json()["data"]["course"]
+    cid = c_obj.get("id") or c_obj["_id"]
+
+    mod_res = c.post(
+        "/api/v1/admin/modules",
+        json={"course_id": cid, "title": "Module 1", "description": "Core", "order": 1},
+        headers=ctx["admin"],
+    )
+    assert mod_res.status_code == 201
+    m_obj = mod_res.get_json()["data"]["module"]
+    mid = m_obj.get("id") or m_obj["_id"]
+
+    top_res = c.post(
+        "/api/v1/admin/topics",
+        json={
+            "course_id": cid,
+            "module_id": mid,
+            "title": "Functions A-Z",
+            "difficulty": "Easy",
+            "order": 1,
+            "originality_attested": True,
+        },
+        headers=ctx["admin"],
+    )
+    assert top_res.status_code == 201
+    t_obj = top_res.get_json()["data"]["topic"]
+    tid = t_obj.get("id") or t_obj["_id"]
+
+    p_ids = []
+    for label in ("Code A", "Code B"):
+        p_res = c.post(
+            "/api/v1/admin/coding-problems",
+            json={
+                "title": f"Double Input ({label})",
+                "description": f"Read an integer for {label} from standard input and print twice its value.",
+                "topic": "Functions A-Z",
+                "course_id": cid,
+                "module_id": mid,
+                "topic_id": tid,
+                "scope": "topic",
+                "difficulty": "Easy",
+                "problem_mode": "code",
+                "supported_languages": ["python"],
+                "test_cases": [{"input": "5", "expected_output": "10", "is_hidden": False}],
+            },
+            headers=ctx["admin"],
+        )
+        assert p_res.status_code == 201
+        p_obj = p_res.get_json()["data"]["problem"]
+        p_ids.append(p_obj.get("id") or p_obj["_id"])
+
+    # Enroll student
+    enr = c.post(f"/api/v1/courses/{cid}/enroll", headers=ctx["student"])
+    assert enr.status_code in (200, 201)
+
+    # Pass Code A only -> coding step NOT complete yet
+    s1 = c.post(
+        f"/api/v1/coding/problems/{p_ids[0]}/submit",
+        json={"language": "python", "code": "print(int(input()) * 2)"},
+        headers=ctx["student"],
+    )
+    assert s1.status_code == 201
+    det1 = c.get(f"/api/v1/courses/{cid}", headers=ctx["student"]).get_json()["data"]
+    assert tid not in det1["progress"]["coding_completed_topic_ids"]
+
+    # Pass Code B -> coding step & topic & course reach 100% -> triggers Capstone Lab + Mock Test + AI Interview
+    s2 = c.post(
+        f"/api/v1/coding/problems/{p_ids[1]}/submit",
+        json={"language": "python", "code": "print(int(input()) * 2)"},
+        headers=ctx["student"],
+    )
+    assert s2.status_code == 201
+
+    det2 = c.get(f"/api/v1/courses/{cid}", headers=ctx["student"]).get_json()["data"]
+    assert det2["progress"]["completion_percentage"] == 100.0
+    assert det2["completion_assignment"] is not None
+    assert det2["completion_assignment"]["assigned_mock_test_id"] is not None
+    assert det2["completion_assignment"]["assigned_coding_problem_id"] is not None
+    assert det2["completion_assignment"]["assigned_interview_trigger_id"] is not None
+    assert db.interview_triggers.count_documents({"course_id": ObjectId(cid)}) == 1
+
+
+def test_ml_engine_hybrid_recommender_and_stacking_metrics(ctx):
+    from app.ml.engine import train_and_persist_readiness_model, compute_and_persist_learning_intelligence
+
+    bundle = train_and_persist_readiness_model()
+    metrics = bundle["metrics"]
+    assert metrics["model_version"] == "2.1-stacking-hybrid"
+    assert "cluster_silhouette" in metrics
+    assert any(c["algorithm"] == "StackingEnsemble(GBR+RF+HGBR)" for c in metrics["candidates"])
+
+    stu = ctx["db"].users.find_one({"role": "student"})
+    intel = compute_and_persist_learning_intelligence(ctx["db"], stu["_id"])
+    recs = (intel.get("learning_path") or {}).get("recommended_courses", [])
+    assert isinstance(recs, list)
+    assert len(recs) >= 1
+    assert "algorithm_breakdown" in recs[0]
+    assert set(("content_tfidf", "collaborative_knn", "skill_gap", "zpd_fit")).issubset(
+        recs[0]["algorithm_breakdown"].keys()
+    )

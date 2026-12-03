@@ -1,12 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowUpRight, CheckCircle2, Clock, Search } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, CheckCircle2, Clock, Layers, Search } from 'lucide-react';
 import { enrollInCourse, fetchCourseCategories, fetchCourses } from '../../api/lmsApi';
 import { extractApiError } from '../../api/client';
 import type { Course, CourseCategory } from '../../types/lms';
+import {
+  groupAndSortCoursesBySubject,
+  normalizeCourseDifficulty,
+  resolveCourseBannerStyle,
+} from '../../utils/lms';
 import './ExploreCoursesPage.css';
 
-const DIFFICULTIES = ['all', 'Beginner', 'Intermediate', 'Advanced'];
+const DIFFICULTIES = ['all', 'Easy', 'Moderate', 'Advanced'];
 
 export function ExploreCoursesPage() {
   const [courses, setCourses] = useState<Course[]>([]);
@@ -29,7 +34,7 @@ export function ExploreCoursesPage() {
           search: search.trim() || undefined,
           category: selectedCategory !== 'all' ? selectedCategory : undefined,
           difficulty: selectedDifficulty !== 'all' ? selectedDifficulty : undefined,
-          limit: 30,
+          limit: 60,
         }),
         fetchCourseCategories(),
       ]);
@@ -45,6 +50,8 @@ export function ExploreCoursesPage() {
   useEffect(() => {
     loadCatalog();
   }, [loadCatalog]);
+
+  const subjectGroups = useMemo(() => groupAndSortCoursesBySubject(courses), [courses]);
 
   const handleEnroll = async (course: Course) => {
     setError(null);
@@ -183,112 +190,163 @@ export function ExploreCoursesPage() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {courses.map((course) => {
-            const modulesCount = course.modules_count ?? 0;
-            const topicsCount = course.topics_count ?? 0;
-            const quizzesCount = course.quizzes_count ?? 0;
-            const hasCover = Boolean(course.cover_image_url) && !brokenCoverIds[course.id];
-
-            return (
-              <article
-                key={course.id}
-                className="surface-card surface-card-interactive rounded-2xl p-6 flex flex-col justify-between gap-5"
-              >
-                <div className="space-y-3">
-                  {hasCover && (
-                    <img
-                      src={course.cover_image_url}
-                      alt={course.title}
-                      onError={() =>
-                        setBrokenCoverIds((prev) => ({ ...prev, [course.id]: true }))
-                      }
-                      className="w-full h-32 object-cover rounded-xl border border-[var(--border-hairline)]"
-                    />
-                  )}
-                  <div className="flex items-center justify-between gap-2 text-xs font-medium ui-text-muted">
-                    <span>
-                      {course.category} · {course.difficulty}
-                    </span>
-                    {typeof course.duration_hours === 'number' && course.duration_hours > 0 && (
-                      <span className="inline-flex items-center gap-1 font-mono-tabular">
-                        <Clock className="w-3 h-3" />
-                        {course.duration_hours}h
-                      </span>
-                    )}
+        <div className="space-y-8">
+          {subjectGroups.map(({ subject, courses: subjectCourses }) => (
+            <section key={subject} className="space-y-4">
+              <div className="explore-courses__subject-header flex flex-wrap items-center justify-between gap-3 pb-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
+                    <Layers className="w-4 h-4" />
                   </div>
-
                   <div>
-                    <h2 className="font-display text-lg font-semibold leading-snug">{course.title}</h2>
-                    <p className="text-xs mt-1.5 leading-relaxed line-clamp-3 ui-text-secondary">
-                      {course.description || 'Structured syllabus topics, resources, and assessments.'}
+                    <h2 className="font-display text-lg font-bold tracking-tight">{subject}</h2>
+                    <p className="text-[11px] ui-text-muted">
+                      Ordered progression path: Easy → Moderate → Advanced
                     </p>
                   </div>
+                </div>
+                <span className="text-xs font-mono-tabular px-2.5 py-1 rounded-lg surface-subtle ui-text-secondary">
+                  {subjectCourses.length} {subjectCourses.length === 1 ? 'course' : 'courses'}
+                </span>
+              </div>
 
-                  {course.skills && course.skills.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {course.skills.slice(0, 4).map((skill) => (
-                        <span
-                          key={skill}
-                          className="px-2 py-0.5 rounded text-[11px] font-medium surface-subtle ui-text-secondary"
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                {subjectCourses.map((course) => {
+                  const modulesCount = course.modules_count ?? 0;
+                  const topicsCount = course.topics_count ?? 0;
+                  const quizzesCount = course.quizzes_count ?? 0;
+                  const labsCount = course.coding_labs_count ?? 0;
+                  const hasCover = Boolean(course.cover_image_url) && !brokenCoverIds[course.id];
+                  const difficultyLabel = normalizeCourseDifficulty(course.difficulty);
+                  const banner = resolveCourseBannerStyle(course.banner_theme, course.difficulty);
+                  const diffBadgeClass =
+                    difficultyLabel === 'Easy'
+                      ? 'bg-emerald-950/75 text-emerald-200 border-emerald-400/40'
+                      : difficultyLabel === 'Advanced'
+                      ? 'bg-rose-950/75 text-rose-200 border-rose-400/40'
+                      : 'bg-indigo-950/75 text-indigo-200 border-indigo-400/40';
+
+                  return (
+                    <article
+                      key={course.id}
+                      className="surface-card surface-card-interactive rounded-2xl overflow-hidden flex flex-col justify-between"
+                    >
+                      <div>
+                        <div
+                          className="relative h-28 px-5 py-3.5 flex flex-col justify-between text-white overflow-hidden"
+                          style={{ background: banner.gradient }}
                         >
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                          {hasCover && (
+                            <img
+                              src={course.cover_image_url}
+                              alt={course.title}
+                              onError={() =>
+                                setBrokenCoverIds((prev) => ({ ...prev, [course.id]: true }))
+                              }
+                              className="absolute inset-0 w-full h-full object-cover opacity-35"
+                            />
+                          )}
+                          <div className="relative z-10 flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border backdrop-blur-sm ${diffBadgeClass}`}
+                            >
+                              {difficultyLabel}
+                            </span>
+                            {typeof course.duration_hours === 'number' && course.duration_hours > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-mono-tabular px-2 py-0.5 rounded-md bg-black/35 backdrop-blur-sm">
+                                <Clock className="w-3 h-3" />
+                                {course.duration_hours}h
+                              </span>
+                            )}
+                          </div>
+                          <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] font-medium text-white/90">
+                            <span className="truncate">{course.category}</span>
+                            <span className="opacity-85 shrink-0">{banner.label.split(' ')[0]} Track</span>
+                          </div>
+                        </div>
 
-                  <div className="explore-courses__meta-divider text-xs font-mono-tabular pt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <span>Instructor: {course.instructor}</span>
-                    {modulesCount > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{modulesCount} modules</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>{topicsCount} topics</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{quizzesCount} quizzes</span>
-                  </div>
-                </div>
+                        <div className="p-5 space-y-3">
+                          <div>
+                            <h3 className="font-display text-lg font-semibold leading-snug">{course.title}</h3>
+                            <p className="text-xs mt-1.5 leading-relaxed line-clamp-3 ui-text-secondary">
+                              {course.description || 'Structured syllabus topics, resources, and assessments.'}
+                            </p>
+                          </div>
 
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  {course.is_enrolled ? (
-                    <>
-                      <span className="text-xs font-semibold font-mono-tabular text-emerald-400">
-                        Enrolled · {course.progress_percentage ?? 0}%
-                      </span>
-                      <Link
-                        to={`/student/courses/${course.id}`}
-                        className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                      >
-                        <span>Open Course</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </Link>
-                    </>
-                  ) : (
-                    <>
-                      <Link
-                        to={`/student/courses/${course.id}`}
-                        className="text-xs font-semibold hover:underline whitespace-nowrap ui-text-secondary"
-                      >
-                        Preview Syllabus
-                      </Link>
-                      <button
-                        type="button"
-                        disabled={enrollingId === course.id}
-                        onClick={() => handleEnroll(course)}
-                        className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        {enrollingId === course.id ? 'Enrolling...' : 'Enroll Now'}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                          {course.skills && course.skills.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {course.skills.slice(0, 4).map((skill) => (
+                                <span
+                                  key={skill}
+                                  className="px-2 py-0.5 rounded text-[11px] font-medium surface-subtle ui-text-secondary"
+                                >
+                                  {skill}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="explore-courses__meta-divider text-xs font-mono-tabular pt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <span>Instructor: {course.instructor}</span>
+                            {modulesCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{modulesCount} modules</span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span>{topicsCount} topics</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{quizzesCount} quizzes</span>
+                            {labsCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{labsCount} labs</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="px-5 pb-5 pt-1 flex items-center justify-between gap-3">
+                        {course.is_enrolled ? (
+                          <>
+                            <span className="text-xs font-semibold font-mono-tabular text-emerald-400">
+                              Enrolled · {course.progress_percentage ?? 0}%
+                            </span>
+                            <Link
+                              to={`/student/courses/${course.id}`}
+                              className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                            >
+                              <span>Open Course</span>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </Link>
+                          </>
+                        ) : (
+                          <>
+                            <Link
+                              to={`/student/courses/${course.id}`}
+                              className="text-xs font-semibold hover:underline whitespace-nowrap ui-text-secondary"
+                            >
+                              Preview Syllabus
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={enrollingId === course.id}
+                              onClick={() => handleEnroll(course)}
+                              className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {enrollingId === course.id ? 'Enrolling...' : 'Enroll Now'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>

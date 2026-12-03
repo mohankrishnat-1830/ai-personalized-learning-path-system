@@ -28,7 +28,9 @@ export async function fetchCodingProblems(params?: {
   topic?: string;
   difficulty?: string;
   course_id?: string;
+  module_id?: string;
   topic_id?: string;
+  scope?: 'topic' | 'module';
 }): Promise<CodingProblem[]> {
   const res = await apiClient.get<ApiResponse<{ problems: RawDoc[] }>>('/coding/problems', { params });
   return res.data.data.problems.map((p) => normalizeId(p) as unknown as CodingProblem);
@@ -102,7 +104,9 @@ export async function createAdminCodingProblem(payload: {
   constraints?: string;
   marks?: number;
   course_id?: string;
+  module_id?: string;
   topic_id?: string;
+  scope?: 'topic' | 'module';
   problem_mode?: 'code' | 'sql';
   supported_languages?: CodingLanguage[];
   sql_schema?: string;

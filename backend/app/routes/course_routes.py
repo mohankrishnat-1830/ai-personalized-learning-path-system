@@ -18,11 +18,31 @@ from app.utils.validators import parse_pagination
 course_bp = Blueprint("courses", __name__, url_prefix="/courses")
 
 
+def _difficulty_rank(raw_diff: str | None) -> int:
+    val = (raw_diff or "").strip().lower()
+    if val in ("easy", "beginner"):
+        return 1
+    if val in ("moderate", "intermediate", "medium"):
+        return 2
+    if val in ("advanced", "hard"):
+        return 3
+    return 4
+
+
+def _default_banner_for_difficulty(raw_diff: str | None) -> str:
+    rank = _difficulty_rank(raw_diff)
+    if rank == 1:
+        return "emerald-easy"
+    if rank == 3:
+        return "rose-advanced"
+    return "indigo-moderate"
+
+
 @course_bp.get("")
 @jwt_required
 def list_courses():
     db = get_db()
-    page, limit, skip = parse_pagination(request.args, default_limit=12, max_limit=60)
+    page, limit, skip = parse_pagination(request.args, default_limit=24, max_limit=60)
     search = request.args.get("search", "").strip()
     category = request.args.get("category", "").strip()
     difficulty = request.args.get("difficulty", "").strip()
@@ -34,7 +54,15 @@ def list_courses():
     if category and category.lower() != "all":
         query["category"] = category
     if difficulty and difficulty.lower() != "all":
-        query["difficulty"] = difficulty
+        d_low = difficulty.lower()
+        if d_low in ("easy", "beginner"):
+            query["difficulty"] = {"$in": ["Easy", "Beginner", "easy", "beginner"]}
+        elif d_low in ("moderate", "intermediate", "medium"):
+            query["difficulty"] = {"$in": ["Moderate", "Intermediate", "Medium", "moderate", "intermediate"]}
+        elif d_low in ("advanced", "hard"):
+            query["difficulty"] = {"$in": ["Advanced", "Hard", "advanced", "hard"]}
+        else:
+            query["difficulty"] = difficulty
     if search:
         query["$or"] = [
             {"title": {"$regex": search, "$options": "i"}},
@@ -42,8 +70,16 @@ def list_courses():
             {"instructor": {"$regex": search, "$options": "i"}},
         ]
 
-    total = db.courses.count_documents(query)
-    docs = list(db.courses.find(query).sort("created_at", DESCENDING).skip(skip).limit(limit))
+    all_matching = list(db.courses.find(query))
+    all_matching.sort(
+        key=lambda c: (
+            (c.get("category") or "zzz").lower(),
+            _difficulty_rank(c.get("difficulty")),
+            (c.get("title") or "").lower(),
+        )
+    )
+    total = len(all_matching)
+    docs = all_matching[skip : skip + limit]
 
     user_oid = ObjectId(g.current_user["id"])
     enrollments_map = {
@@ -58,9 +94,12 @@ def list_courses():
         course["modules_count"] = max(1, db.modules.count_documents({"course_id": doc["_id"]}))
         course["topics_count"] = db.topics.count_documents({"course_id": doc["_id"]})
         course["quizzes_count"] = db.quizzes.count_documents({"course_id": doc["_id"]})
+        course["coding_labs_count"] = db.coding_problems.count_documents({"course_id": doc["_id"]})
         course.setdefault("skills", [])
         course.setdefault("duration_hours", max(4, course["topics_count"] * 2))
         course.setdefault("cover_image_url", "")
+        if not course.get("banner_theme"):
+            course["banner_theme"] = _default_banner_for_difficulty(course.get("difficulty"))
         enr = enrollments_map.get(cid)
         course["is_enrolled"] = enr is not None
         course["progress_percentage"] = enr.get("progress_percentage", 0) if enr else 0

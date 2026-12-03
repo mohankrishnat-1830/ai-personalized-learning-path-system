@@ -74,6 +74,99 @@ export function toEmbedVideoUrl(rawUrl: string): string | null {
   }
 }
 
+export type CourseDifficultyLevel = 'Easy' | 'Moderate' | 'Advanced';
+
+export const COURSE_DIFFICULTY_RANK: Record<CourseDifficultyLevel, number> = {
+  Easy: 1,
+  Moderate: 2,
+  Advanced: 3,
+};
+
+export function normalizeCourseDifficulty(raw?: string | null): CourseDifficultyLevel {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'easy' || val === 'beginner') return 'Easy';
+  if (val === 'advanced' || val === 'hard') return 'Advanced';
+  return 'Moderate';
+}
+
+export const COURSE_BANNER_THEMES: ReadonlyArray<{
+  id: string;
+  label: string;
+  difficultyDefault: CourseDifficultyLevel;
+  gradient: string;
+  badgeText: string;
+}> = [
+  {
+    id: 'emerald-easy',
+    label: 'Emerald Foundations (Easy)',
+    difficultyDefault: 'Easy',
+    gradient: 'linear-gradient(135deg, #065f46 0%, #0d9488 55%, #14b8a6 100%)',
+    badgeText: '#a7f3d0',
+  },
+  {
+    id: 'indigo-moderate',
+    label: 'Indigo Applied (Moderate)',
+    difficultyDefault: 'Moderate',
+    gradient: 'linear-gradient(135deg, #312e81 0%, #4338ca 52%, #2563eb 100%)',
+    badgeText: '#c7d2fe',
+  },
+  {
+    id: 'rose-advanced',
+    label: 'Crimson Mastery (Advanced)',
+    difficultyDefault: 'Advanced',
+    gradient: 'linear-gradient(135deg, #881337 0%, #be123c 52%, #ea580c 100%)',
+    badgeText: '#fecdd3',
+  },
+  {
+    id: 'ocean-slate',
+    label: 'Midnight Sapphire',
+    difficultyDefault: 'Moderate',
+    gradient: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%)',
+    badgeText: '#bae6fd',
+  },
+  {
+    id: 'sunset-amber',
+    label: 'Amber Architecture',
+    difficultyDefault: 'Advanced',
+    gradient: 'linear-gradient(135deg, #78350f 0%, #d97706 55%, #dc2626 100%)',
+    badgeText: '#fde68a',
+  },
+];
+
+export function resolveCourseBannerStyle(bannerTheme?: string | null, difficulty?: string | null): {
+  id: string;
+  label: string;
+  gradient: string;
+} {
+  const found = COURSE_BANNER_THEMES.find((b) => b.id === bannerTheme);
+  if (found) return found;
+  const level = normalizeCourseDifficulty(difficulty);
+  return COURSE_BANNER_THEMES.find((b) => b.difficultyDefault === level) || COURSE_BANNER_THEMES[1];
+}
+
+export function groupAndSortCoursesBySubject(
+  courses: Course[],
+): Array<{ subject: string; courses: Course[] }> {
+  const buckets = new Map<string, Course[]>();
+  for (const c of courses) {
+    const subject = (c.category || 'General Computer Science').trim();
+    const arr = buckets.get(subject) || [];
+    arr.push(c);
+    buckets.set(subject, arr);
+  }
+  return Array.from(buckets.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([subject, list]) => ({
+      subject,
+      courses: [...list].sort((a, b) => {
+        const ra = COURSE_DIFFICULTY_RANK[normalizeCourseDifficulty(a.difficulty)];
+        const rb = COURSE_DIFFICULTY_RANK[normalizeCourseDifficulty(b.difficulty)];
+        if (ra !== rb) return ra - rb;
+        return a.title.localeCompare(b.title);
+      }),
+    }));
+}
+
 export function filterCourses(
   courses: Course[],
   options: { search?: string; category?: string; difficulty?: string },

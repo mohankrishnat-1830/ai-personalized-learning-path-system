@@ -9,7 +9,10 @@ import {
   filterCourses,
   formatCountdown,
   formatDurationMinutes,
+  groupAndSortCoursesBySubject,
   isDirectVideoFile,
+  normalizeCourseDifficulty,
+  resolveCourseBannerStyle,
   summarizeQuizNavigator,
   toEmbedVideoUrl,
 } from './lms';
@@ -160,4 +163,80 @@ test('extractYouTubeVideoId and toEmbedVideoUrl parse standard, short, embed, sh
     'https://www.youtube.com/embed/abc123XYZ',
   );
   assert.equal(extractYouTubeVideoId('/api/v1/uploads/demo_lecture.mp4'), null);
+});
+
+test('normalizeCourseDifficulty and resolveCourseBannerStyle support Easy/Moderate/Advanced and legacy values', () => {
+  assert.equal(normalizeCourseDifficulty('Beginner'), 'Easy');
+  assert.equal(normalizeCourseDifficulty('easy'), 'Easy');
+  assert.equal(normalizeCourseDifficulty('Intermediate'), 'Moderate');
+  assert.equal(normalizeCourseDifficulty('Moderate'), 'Moderate');
+  assert.equal(normalizeCourseDifficulty('Advanced'), 'Advanced');
+
+  assert.equal(resolveCourseBannerStyle(undefined, 'Easy').id, 'emerald-easy');
+  assert.equal(resolveCourseBannerStyle(undefined, 'Moderate').id, 'indigo-moderate');
+  assert.equal(resolveCourseBannerStyle(undefined, 'Advanced').id, 'rose-advanced');
+  assert.equal(resolveCourseBannerStyle('ocean-slate', 'Easy').id, 'ocean-slate');
+});
+
+test('groupAndSortCoursesBySubject groups by subject and orders Easy -> Moderate -> Advanced', () => {
+  const sample: Course[] = [
+    {
+      id: 'c3',
+      title: 'Distributed SQL',
+      slug: 'dist-sql',
+      category: 'Databases',
+      difficulty: 'Advanced',
+      description: 'Sharding',
+      instructor: 'Prof. A',
+      duration_hours: 10,
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'c1',
+      title: 'Intro to SQL',
+      slug: 'intro-sql',
+      category: 'Databases',
+      difficulty: 'Beginner',
+      description: 'Basics',
+      instructor: 'Prof. A',
+      duration_hours: 6,
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'c2',
+      title: 'Indexing & Joins',
+      slug: 'idx-joins',
+      category: 'Databases',
+      difficulty: 'Moderate',
+      description: 'Joins',
+      instructor: 'Prof. A',
+      duration_hours: 8,
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'a1',
+      title: 'Dynamic Programming',
+      slug: 'dp',
+      category: 'Algorithms',
+      difficulty: 'Advanced',
+      description: 'DP',
+      instructor: 'Prof. B',
+      duration_hours: 12,
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ];
+
+  const grouped = groupAndSortCoursesBySubject(sample);
+  assert.deepEqual(
+    grouped.map((g) => g.subject),
+    ['Algorithms', 'Databases'],
+  );
+  assert.deepEqual(
+    grouped[1].courses.map((c) => c.id),
+    ['c1', 'c2', 'c3'],
+  );
 });
