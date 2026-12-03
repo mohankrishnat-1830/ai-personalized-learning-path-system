@@ -11,7 +11,7 @@ from app.utils.security import hash_password
 class FullSuiteTestConfig(Config):
     TESTING = True
     FLASK_ENV = "testing"
-    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_personalized_learning_test_p37")
+    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_based_learning_path_system_test_p37")
 
 
 @pytest.fixture(scope="module")

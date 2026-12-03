@@ -10,7 +10,7 @@ from app.utils.security import hash_password
 class PlatformUpgradeTestConfig(Config):
     TESTING = True
     FLASK_ENV = "testing"
-    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_personalized_learning_test_upgrade")
+    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_based_learning_path_system_test_upgrade")
 
 
 @pytest.fixture(scope="module")

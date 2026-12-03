@@ -13,7 +13,7 @@ from app.utils.security import generate_jwt_token, hash_password
 class FlowTestConfig(Config):
     TESTING = True
     FLASK_ENV = "testing"
-    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_personalized_learning_test_flow")
+    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_based_learning_path_system_test_flow")
 
 
 @pytest.fixture(scope="module")

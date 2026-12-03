@@ -11,7 +11,7 @@ from app.utils.security import hash_password
 class Phase2TestConfig(Config):
     TESTING = True
     FLASK_ENV = "testing"
-    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_personalized_learning_test_p2")
+    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_based_learning_path_system_test_p2")
 
 
 @pytest.fixture(scope="module")

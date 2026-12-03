@@ -9,7 +9,7 @@ from app.extensions import get_db
 class TestConfig(Config):
     TESTING = True
     FLASK_ENV = "testing"
-    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_personalized_learning_test")
+    MONGO_DB_NAME = os.getenv("TEST_MONGO_DB_NAME", "ai_based_learning_path_system_test")
 
 
 @pytest.fixture(scope="module")
