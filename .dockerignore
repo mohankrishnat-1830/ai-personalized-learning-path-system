@@ -1,0 +1,15 @@
+node_modules/
+dist/
+backend/.venv/
+backend/venv/
+backend/.mongodb/
+backend/__pycache__/
+backend/**/__pycache__/
+.aistudio/
+.env
+.env.*
+!.env.example
+!backend/.env.example
+*.log
+.git/
+ml_models/*.joblib

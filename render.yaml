@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: cognifypath-lms
+    env: docker
+    plan: starter
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_PORT
+        value: "5000"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
+      - key: MONGO_DB_NAME
+        value: ai_personalized_learning
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"

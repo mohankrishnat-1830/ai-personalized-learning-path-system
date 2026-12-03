@@ -1,0 +1,6 @@
+{
+  "name": "AI Personalized Learning Path System",
+  "description": "Intelligent educational platform combining personalized AI learning paths, LMS, coding practice, mock examinations, AI interviews, and student analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
