@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, AlertCircle } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import {
   createAdminInterviewQuestion,
   deleteAdminInterviewQuestion,
   fetchAdminInterviewQuestions,
+  fetchAdminInterviewSessions,
+  reviewAdminInterviewSession,
+  type AdminInterviewSession,
 } from '../../api/practiceApi';
 import { extractApiError } from '../../api/client';
 import type { InterviewQuestionItem } from '../../types/platform';
@@ -11,6 +14,12 @@ import './AdminInterviewsPage.css';
 
 export function AdminInterviewsPage() {
   const [questions, setQuestions] = useState<InterviewQuestionItem[]>([]);
+  const [sessions, setSessions] = useState<AdminInterviewSession[]>([]);
+  const [activeReview, setActiveReview] = useState<AdminInterviewSession | null>(null);
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [scoreOverride, setScoreOverride] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [category, setCategory] = useState('Technical');
   const [difficulty, setDifficulty] = useState('Intermediate');
@@ -22,11 +31,46 @@ export function AdminInterviewsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      setQuestions(await fetchAdminInterviewQuestions());
+      const [qs, ss] = await Promise.all([
+        fetchAdminInterviewQuestions(),
+        fetchAdminInterviewSessions().catch(() => [] as AdminInterviewSession[]),
+      ]);
+      setQuestions(qs);
+      setSessions(ss);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load interview questions.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openReview = (s: AdminInterviewSession) => {
+    setActiveReview(s);
+    setReviewNotes(s.faculty_review?.review_notes || '');
+    setScoreOverride(s.faculty_review?.score_override != null ? String(s.faculty_review.score_override) : '');
+    setNotice(null);
+    setError(null);
+  };
+
+  const submitReview = async (decision: 'approve' | 'invalidate' | 'request_retake') => {
+    if (!activeReview) return;
+    setReviewBusy(true);
+    setError(null);
+    try {
+      const trimmed = scoreOverride.trim();
+      const updated = await reviewAdminInterviewSession(activeReview.id, {
+        decision,
+        review_notes: reviewNotes.trim(),
+        score_override: trimmed === '' ? null : Number(trimmed),
+      });
+      const merged = { ...activeReview, ...updated };
+      setSessions((prev) => prev.map((s) => (s.id === merged.id ? merged : s)));
+      setActiveReview(merged);
+      setNotice(`Review saved (${decision.replace('_', ' ')}) and student notified.`);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to save interview review.'));
+    } finally {
+      setReviewBusy(false);
     }
   };
 
@@ -173,6 +217,115 @@ export function AdminInterviewsPage() {
           )}
         </section>
       </div>
+
+      <section className="surface-card rounded-2xl p-6 space-y-4" id="interview-review">
+        <div className="flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4 ui-text-accent" />
+          <h2 className="font-display text-lg font-semibold">Student Interview Reviews ({sessions.length})</h2>
+        </div>
+        {notice && (
+          <div className="p-3 rounded-lg text-xs border border-emerald-800 bg-emerald-950/40 text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{notice}</span>
+          </div>
+        )}
+        {sessions.length === 0 ? (
+          <p className="text-xs ui-text-muted">No student AI interview sessions recorded yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-5 space-y-2 max-h-[460px] overflow-y-auto pr-1">
+              {sessions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => openReview(s)}
+                  className={`w-full text-left surface-subtle rounded-xl p-3 text-xs space-y-0.5 cursor-pointer ${
+                    activeReview?.id === s.id ? 'ring-1 ring-blue-500' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold">
+                    <span className="truncate">{s.student_name || 'Student'}</span>
+                    <span className="font-mono-tabular ui-text-cyan">{s.final_score ?? s.average_score}%</span>
+                  </div>
+                  <div className="ui-text-muted truncate">
+                    {s.category} · {s.role_focus} · {s.status}
+                    {s.faculty_review ? ` · Reviewed: ${s.faculty_review.decision.replace('_', ' ')}` : ''}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="xl:col-span-7">
+              {!activeReview ? (
+                <p className="text-xs ui-text-muted">Select a session to read the transcript and record a review.</p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="text-sm font-semibold">
+                    {activeReview.student_name} · {activeReview.student_email}
+                  </div>
+                  <div className="surface-subtle rounded-xl p-3 space-y-2 max-h-56 overflow-y-auto text-xs">
+                    {(activeReview.conversation || []).map((t) => (
+                      <div key={t.id}>
+                        <span className="font-semibold">{t.sender === 'ai' ? 'AI: ' : 'Student: '}</span>
+                        {t.text}
+                      </div>
+                    ))}
+                  </div>
+                  {activeReview.final_report && (
+                    <div className="text-xs ui-text-secondary">
+                      Grade {activeReview.final_report.overall_grade} · Composite {activeReview.final_report.composite_score}%
+                    </div>
+                  )}
+                  <textarea
+                    rows={2}
+                    value={reviewNotes}
+                    onChange={(e) => setReviewNotes(e.target.value)}
+                    placeholder="Faculty feedback notes (visible to the student)..."
+                    aria-label="Faculty review notes"
+                    className="ui-field w-full p-2.5 text-xs rounded-lg outline-none"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={scoreOverride}
+                      onChange={(e) => setScoreOverride(e.target.value)}
+                      placeholder="Score override %"
+                      aria-label="Score override"
+                      className="ui-field w-36 px-3 py-2 text-xs rounded-lg outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={reviewBusy}
+                      onClick={() => submitReview('approve')}
+                      className="gradient-accent-btn px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewBusy}
+                      onClick={() => submitReview('request_retake')}
+                      className="ui-btn-outline px-3.5 py-2 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      Request Retake
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewBusy}
+                      onClick={() => submitReview('invalidate')}
+                      className="ui-btn-outline px-3.5 py-2 text-xs font-semibold rounded-lg text-red-400 cursor-pointer disabled:opacity-60"
+                    >
+                      Invalidate
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

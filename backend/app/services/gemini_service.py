@@ -626,7 +626,7 @@ def synthesize_gemini_tts_audio(text: str, voice_name: str = "Kore", style_hint:
             ),
         )
         response = tts_ai.models.generate_content(
-            model="gemini-3.8-flash-lite-tts",
+            model=(os.getenv("GEMINI_TTS_MODEL") or "gemini-2.5-flash-preview-tts").strip(),
             contents=[
                 {
                     "role": "user",
@@ -661,7 +661,7 @@ def synthesize_gemini_tts_audio(text: str, voice_name: str = "Kore", style_hint:
                     "audio_base64": b64,
                     "mime_type": getattr(inline, "mime_type", None) or "audio/wav",
                     "voice_name": chosen_voice,
-                    "model": "gemini-3.8-flash-lite-tts",
+                    "model": (os.getenv("GEMINI_TTS_MODEL") or "gemini-2.5-flash-preview-tts").strip(),
                 }
     except Exception:
         pass

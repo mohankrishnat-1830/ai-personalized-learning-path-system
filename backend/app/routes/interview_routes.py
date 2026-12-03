@@ -62,7 +62,13 @@ def interview_tts():
     if not text:
         return error_response("text is required.", status=400, code="VALIDATION_ERROR")
     result = synthesize_gemini_tts_audio(text, voice_name=voice_name)
-    return success_response(data=result, message="TTS status resolved.")
+    payload = {
+        "ok": bool(result.get("available")),
+        "audio_b64": result.get("audio_base64"),
+        "mime_type": result.get("mime_type"),
+        "source": result.get("model") or result.get("reason") or "browser-speech-synthesis",
+    }
+    return success_response(data=payload, message="TTS status resolved.")
 
 
 @interview_bp.post("/interviews/start")
@@ -464,3 +470,107 @@ def admin_delete_interview_question(question_id: str):
     if res.deleted_count == 0:
         return error_response("Interview question not found.", status=404, code="NOT_FOUND")
     return success_response(data={"deleted": True, "id": question_id}, message="Interview question deleted.")
+
+
+@interview_bp.get("/admin/interviews/sessions")
+@jwt_required
+@roles_required("instructor", "admin", "super_admin")
+def admin_list_interview_sessions():
+    """List student AI interview sessions (with transcript + report) for faculty review."""
+    db = get_db()
+    status_filter = request.args.get("status", "all").strip().lower()
+    query: dict = {}
+    if status_filter != "all":
+        query["status"] = status_filter
+
+    sessions = []
+    for doc in db.interview_sessions.find(query).sort("created_at", DESCENDING).limit(100):
+        item = serialize_doc(doc)
+        student = db.users.find_one({"_id": doc.get("user_id")}, {"full_name": 1, "email": 1})
+        item["student_name"] = (student or {}).get("full_name", "Student")
+        item["student_email"] = (student or {}).get("email", "")
+        sessions.append(item)
+    return success_response(data={"sessions": sessions}, message="Interview sessions loaded for review.")
+
+
+@interview_bp.post("/admin/interviews/sessions/<session_id>/review")
+@jwt_required
+@roles_required("instructor", "admin", "super_admin")
+def admin_review_interview_session(session_id: str):
+    """Persist faculty review: decision, optional score override and feedback notes."""
+    soid = parse_object_id(session_id)
+    if soid is None:
+        return error_response("Invalid session ID.", status=400, code="INVALID_ID")
+
+    db = get_db()
+    session_doc = db.interview_sessions.find_one({"_id": soid})
+    if not session_doc:
+        return error_response("Interview session not found.", status=404, code="NOT_FOUND")
+
+    body = request.get_json(silent=True) or {}
+    decision = str(body.get("decision", "approve")).strip().lower()
+    if decision not in ("approve", "invalidate", "request_retake"):
+        return error_response(
+            "decision must be 'approve', 'invalidate' or 'request_retake'.",
+            status=400,
+            code="VALIDATION_ERROR",
+        )
+    notes = str(body.get("review_notes", "")).strip()[:600]
+
+    override_raw = body.get("score_override")
+    override_score = None
+    if override_raw not in (None, ""):
+        try:
+            override_score = round(max(0.0, min(100.0, float(override_raw))), 1)
+        except (TypeError, ValueError):
+            return error_response("score_override must be a number between 0 and 100.", status=400, code="VALIDATION_ERROR")
+
+    now = utc_now()
+    review = {
+        "decision": decision,
+        "review_notes": notes,
+        "score_override": override_score,
+        "reviewed_by": g.current_user["email"],
+        "reviewed_at": now.isoformat(),
+    }
+    updates: dict = {"faculty_review": review, "updated_at": now}
+    if override_score is not None:
+        updates["final_score"] = override_score
+    if decision == "invalidate":
+        updates["invalidated"] = True
+    elif decision in ("approve", "request_retake"):
+        updates["invalidated"] = False
+        updates["retake_permitted"] = decision == "request_retake"
+
+    db.interview_sessions.update_one({"_id": soid}, {"$set": updates})
+
+    student_oid = session_doc.get("user_id")
+    if isinstance(student_oid, ObjectId):
+        from app.services.notification_service import create_notification  # local import: avoids cycles
+
+        create_notification(
+            db,
+            user_oid=student_oid,
+            title="AI Interview Reviewed by Faculty",
+            message=(
+                f"Faculty decision: {decision.replace('_', ' ')}."
+                + (f" Final score updated to {override_score}%." if override_score is not None else "")
+                + (f" Notes: {notes}" if notes else "")
+            ),
+            category="interview",
+            link="/student/ai-interview",
+        )
+
+    record_audit_log(
+        db,
+        action="admin.interview_reviewed",
+        actor_id=g.current_user["id"],
+        actor_email=g.current_user["email"],
+        actor_role=g.current_user["role"],
+        target_type="interview_session",
+        target_id=session_id,
+        details={"decision": decision, "score_override": override_score, "review_notes": notes[:160]},
+        ip_address=request.remote_addr,
+    )
+    updated = db.interview_sessions.find_one({"_id": soid})
+    return success_response(data={"session": serialize_doc(updated)}, message="Interview review saved.")

@@ -1189,25 +1189,10 @@ def run_sql_terminal():
         )
 
 
-@coding_bp.post("/coding/problems/<problem_id>/submit")
-@jwt_required
-@roles_required("student")
-def submit_coding_solution(problem_id: str):
-    poid = parse_object_id(problem_id)
-    if poid is None:
-        return error_response("Invalid problem ID.", status=400, code="INVALID_ID")
-
-    db = get_db()
-    problem = db.coding_problems.find_one({"_id": poid})
-    if not problem:
-        return error_response("Coding problem not found.", status=404, code="NOT_FOUND")
-
-    body = request.get_json(silent=True) or {}
-    language = str(body.get("language", "python")).strip().lower()
-    code = str(body.get("code", "")).strip()
-    proctoring_session_id = str(body.get("proctoring_session_id", "")).strip() or None
+def _validate_and_evaluate_problem(problem: dict, language: str, code: str, *, visible_only: bool = False):
+    """Run code or SQL against either sample visible test cases (/run) or full suite (/submit)."""
     if language not in SUPPORTED_LANGUAGES:
-        return error_response(
+        return None, error_response(
             f"Language must be one of: {', '.join(SUPPORTED_LANGUAGES)}.",
             status=400,
             code="VALIDATION_ERROR",
@@ -1215,37 +1200,29 @@ def submit_coding_solution(problem_id: str):
 
     allowed_langs = problem.get("supported_languages")
     if isinstance(allowed_langs, list) and allowed_langs and language not in allowed_langs:
-        return error_response(
+        return None, error_response(
             f"This challenge supports: {', '.join(allowed_langs)}.",
             status=400,
             code="UNSUPPORTED_PROBLEM_LANGUAGE",
         )
 
     if len(code) < 5:
-        return error_response("Code submission cannot be empty.", status=400, code="VALIDATION_ERROR")
+        return None, error_response("Code submission cannot be empty.", status=400, code="VALIDATION_ERROR")
     if len(code) > 25000:
-        return error_response("Code exceeds maximum length (25 KB).", status=400, code="VALIDATION_ERROR")
+        return None, error_response("Code exceeds maximum length (25 KB).", status=400, code="VALIDATION_ERROR")
 
-    user_oid = ObjectId(g.current_user["id"])
-    if proctoring_session_id:
-        proc_oid = parse_object_id(proctoring_session_id)
-        if proc_oid:
-            proc_sess = db.proctoring_sessions.find_one({"_id": proc_oid, "user_id": user_oid})
-            if proc_sess and (proc_sess.get("locked") or proc_sess.get("status") in ("flagged_terminated", "invalidated_by_admin")):
-                return error_response(
-                    "Proctored coding submission blocked due to policy violations.",
-                    status=403,
-                    code="ASSESSMENT_TERMINATED_PROCTOR",
-                )
+    all_cases = problem.get("test_cases", [])
+    if not all_cases:
+        return None, error_response("No test cases configured for this problem.", status=400, code="NO_TEST_CASES")
 
-    test_cases = problem.get("test_cases", [])
-    if not test_cases:
-        return error_response("No test cases configured for this problem.", status=400, code="NO_TEST_CASES")
+    selected_cases = [tc for tc in all_cases if not tc.get("is_hidden")] if visible_only else all_cases
+    if visible_only and not selected_cases:
+        selected_cases = all_cases[:2]
 
     results = []
     passed_count = 0
     total_runtime = 0.0
-    for idx, tc in enumerate(test_cases, start=1):
+    for idx, tc in enumerate(selected_cases, start=1):
         stdin_val = str(tc.get("input", ""))
         expected = _normalize_output(str(tc.get("expected_output", "")))
         if language == "sql":
@@ -1263,7 +1240,7 @@ def submit_coding_solution(problem_id: str):
         if passed:
             passed_count += 1
 
-        is_hidden = bool(tc.get("is_hidden", False))
+        is_hidden = bool(tc.get("is_hidden", False)) and not visible_only
         results.append(
             {
                 "case_number": idx,
@@ -1277,9 +1254,99 @@ def submit_coding_solution(problem_id: str):
             }
         )
 
-    total_cases = len(test_cases)
+    total_cases = len(selected_cases)
     pass_percentage = round((passed_count / total_cases) * 100, 1)
     passed_all = passed_count == total_cases
+    return {
+        "results": results,
+        "passed_count": passed_count,
+        "total_cases": total_cases,
+        "pass_percentage": pass_percentage,
+        "passed_all": passed_all,
+        "runtime_ms": round(total_runtime, 1),
+    }, None
+
+
+@coding_bp.post("/coding/problems/<problem_id>/run")
+@jwt_required
+@roles_required("student")
+def run_coding_tests(problem_id: str):
+    """Dry-run student code against visible sample test cases without ending the assessment."""
+    poid = parse_object_id(problem_id)
+    if poid is None:
+        return error_response("Invalid problem ID.", status=400, code="INVALID_ID")
+
+    db = get_db()
+    problem = db.coding_problems.find_one({"_id": poid})
+    if not problem:
+        return error_response("Coding problem not found.", status=404, code="NOT_FOUND")
+
+    body = request.get_json(silent=True) or {}
+    language = str(body.get("language", "python")).strip().lower()
+    code = str(body.get("code", "")).strip()
+
+    evaluated, err_resp = _validate_and_evaluate_problem(problem, language, code, visible_only=True)
+    if err_resp is not None:
+        return err_resp
+
+    return success_response(
+        data={
+            "run": {
+                "problem_id": problem_id,
+                "language": language,
+                "mode": "dry_run",
+                "passed_count": evaluated["passed_count"],
+                "total_cases": evaluated["total_cases"],
+                "pass_percentage": evaluated["pass_percentage"],
+                "passed_all": evaluated["passed_all"],
+                "runtime_ms": evaluated["runtime_ms"],
+                "test_results": evaluated["results"],
+            }
+        },
+        message="Sample test execution completed.",
+    )
+
+
+@coding_bp.post("/coding/problems/<problem_id>/submit")
+@jwt_required
+@roles_required("student")
+def submit_coding_solution(problem_id: str):
+    poid = parse_object_id(problem_id)
+    if poid is None:
+        return error_response("Invalid problem ID.", status=400, code="INVALID_ID")
+
+    db = get_db()
+    problem = db.coding_problems.find_one({"_id": poid})
+    if not problem:
+        return error_response("Coding problem not found.", status=404, code="NOT_FOUND")
+
+    body = request.get_json(silent=True) or {}
+    language = str(body.get("language", "python")).strip().lower()
+    code = str(body.get("code", "")).strip()
+    proctoring_session_id = str(body.get("proctoring_session_id", "")).strip() or None
+
+    user_oid = ObjectId(g.current_user["id"])
+    if proctoring_session_id:
+        proc_oid = parse_object_id(proctoring_session_id)
+        if proc_oid:
+            proc_sess = db.proctoring_sessions.find_one({"_id": proc_oid, "user_id": user_oid})
+            if proc_sess and (proc_sess.get("locked") or proc_sess.get("status") in ("flagged_terminated", "invalidated_by_admin")):
+                return error_response(
+                    "Proctored coding submission blocked due to policy violations.",
+                    status=403,
+                    code="ASSESSMENT_TERMINATED_PROCTOR",
+                )
+
+    evaluated, err_resp = _validate_and_evaluate_problem(problem, language, code, visible_only=False)
+    if err_resp is not None:
+        return err_resp
+
+    results = evaluated["results"]
+    passed_count = evaluated["passed_count"]
+    total_cases = evaluated["total_cases"]
+    pass_percentage = evaluated["pass_percentage"]
+    passed_all = evaluated["passed_all"]
+    total_runtime = evaluated["runtime_ms"]
     total_marks = max(10, int(problem.get("marks", 100) or 100))
     marks_obtained = round((passed_count / total_cases) * total_marks, 1)
 

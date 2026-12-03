@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -97,6 +97,7 @@ export function AdminProctoringPage() {
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | null>(null);
+  const reviewPanelRef = useRef<HTMLElement | null>(null);
 
   const loadSessions = useCallback(async () => {
     setLoading(true);
@@ -137,6 +138,10 @@ export function AdminProctoringPage() {
 
   const handleInspectTimeline = async (sess: ProctoringSession) => {
     setSelectedSession(sess);
+    setFeedback(null);
+    window.setTimeout(() => {
+      reviewPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
     setReviewNotes(sess.review_notes || '');
     setAllowRetake(sess.allow_retake ?? true);
     setLoadingEvents(true);
@@ -684,7 +689,7 @@ export function AdminProctoringPage() {
       </div>
 
       {selectedSession && (
-        <section className="surface-card rounded-2xl p-6 space-y-5">
+        <section ref={reviewPanelRef} className="surface-card rounded-2xl p-6 space-y-5 scroll-mt-24">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold ui-text-accent">
@@ -751,7 +756,7 @@ export function AdminProctoringPage() {
             </div>
           )}
 
-          {canOverride && (
+          {canOverride ? (
             <div className="surface-subtle rounded-xl p-4 space-y-3">
               <div className="text-xs font-bold">Administrative Integrity Decision</div>
               <textarea
@@ -792,6 +797,11 @@ export function AdminProctoringPage() {
                   </button>
                 </div>
               </div>
+            </div>
+          ) : (
+            <div className="surface-subtle rounded-xl p-4 text-xs ui-text-muted">
+              Your role can inspect this session but lacks the <code>proctoring.override</code> permission required to
+              approve or invalidate results. Ask a Program Administrator to grant it under RBAC &amp; Security.
             </div>
           )}
 

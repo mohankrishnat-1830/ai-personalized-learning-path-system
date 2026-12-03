@@ -47,6 +47,29 @@ export async function submitCodingSolution(
   return normalizeId(res.data.data.submission) as unknown as CodingSubmission;
 }
 
+export interface CodingDryRunResult {
+  problem_id: string;
+  language: string;
+  mode: 'dry_run';
+  passed_count: number;
+  total_cases: number;
+  pass_percentage: number;
+  passed_all: boolean;
+  runtime_ms: number;
+  test_results: CodingSubmission['test_results'];
+}
+
+export async function runCodingSamples(
+  problemId: string,
+  payload: { language: CodingLanguage; code: string },
+): Promise<CodingDryRunResult> {
+  const res = await apiClient.post<ApiResponse<{ run: CodingDryRunResult }>>(
+    `/coding/problems/${problemId}/run`,
+    payload,
+  );
+  return res.data.data.run;
+}
+
 export async function runSqlTerminal(payload: {
   query: string;
   problem_id?: string;
@@ -253,6 +276,41 @@ export async function createAdminInterviewQuestion(payload: {
 
 export async function deleteAdminInterviewQuestion(questionId: string): Promise<void> {
   await apiClient.delete(`/admin/interviews/${questionId}`);
+}
+
+export interface AdminInterviewSession extends InterviewSession {
+  student_name?: string;
+  student_email?: string;
+  final_score?: number;
+  faculty_review?: {
+    decision: string;
+    review_notes: string;
+    score_override: number | null;
+    reviewed_by: string;
+    reviewed_at: string;
+  };
+}
+
+export async function fetchAdminInterviewSessions(status = 'all'): Promise<AdminInterviewSession[]> {
+  const res = await apiClient.get<ApiResponse<{ sessions: RawDoc[] }>>('/admin/interviews/sessions', {
+    params: { status },
+  });
+  return res.data.data.sessions.map((s) => normalizeId(s) as unknown as AdminInterviewSession);
+}
+
+export async function reviewAdminInterviewSession(
+  sessionId: string,
+  payload: {
+    decision: 'approve' | 'invalidate' | 'request_retake';
+    review_notes?: string;
+    score_override?: number | null;
+  },
+): Promise<AdminInterviewSession> {
+  const res = await apiClient.post<ApiResponse<{ session: RawDoc }>>(
+    `/admin/interviews/sessions/${sessionId}/review`,
+    payload,
+  );
+  return normalizeId(res.data.data.session) as unknown as AdminInterviewSession;
 }
 
 export async function fetchProctoringPolicyStatus(): Promise<{

@@ -61,12 +61,21 @@ interface SpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult:
+    | ((event: {
+        resultIndex?: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+      }) => void)
+    | null;
+  onerror: ((event?: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
+
+const SILENCE_AUTO_SUBMIT_MS = 3800;
+const RETURN_AFTER_COMPLETE_MS = 4500;
 
 function FinalInterviewReportCard({
   session,
@@ -234,9 +243,64 @@ function ActiveProctoredInterview({
   const initializedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const spokenTurnIdsRef = useRef<Set<string>>(new Set());
+  const pendingSpeechResolveRef = useRef<((completed: boolean) => void) | null>(null);
+  const captionTimerRef = useRef<number | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const returnTimerRef = useRef<number | null>(null);
+  const wantListeningRef = useRef(false);
+  const finalTranscriptRef = useRef('');
+  const answerTextRef = useRef('');
+  const submitRef = useRef<() => void>(() => undefined);
+  const unmountedRef = useRef(false);
+
+  const [caption, setCaption] = useState<{ text: string; progress: number } | null>(null);
+  const [interimText, setInterimText] = useState('');
+  const [micSupported, setMicSupported] = useState(true);
+  const [autoMic, setAutoMic] = useState(true);
+  const autoMicRef = useRef(true);
+  autoMicRef.current = autoMic;
+  const [returnCountdown, setReturnCountdown] = useState<number | null>(null);
+
+  const clearCaptionTimer = useCallback(() => {
+    if (captionTimerRef.current !== null) {
+      window.clearInterval(captionTimerRef.current);
+      captionTimerRef.current = null;
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    wantListeningRef.current = false;
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        if (rec.abort) rec.abort();
+        else rec.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    setListening(false);
+    setInterimText('');
+  }, []);
 
   const stopSpeechPlayback = useCallback(() => {
+    clearCaptionTimer();
+    if (pendingSpeechResolveRef.current) {
+      const resolve = pendingSpeechResolveRef.current;
+      pendingSpeechResolveRef.current = null;
+      resolve(false);
+    }
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
       audioRef.current = null;
     }
@@ -244,57 +308,175 @@ function ActiveProctoredInterview({
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
-  }, []);
+  }, [clearCaptionTimer]);
 
+  /** Speaks text aloud with live captions. Resolves true only when speech finished naturally. */
   const speakText = useCallback(
-    async (text: string) => {
-      if (!text.trim()) return;
+    (text: string): Promise<boolean> => {
+      const clean = text.trim();
+      if (!clean) return Promise.resolve(false);
       stopSpeechPlayback();
+      stopListening();
+      setCaption({ text: clean, progress: 0 });
       setIsSpeaking(true);
 
-      try {
-        const ttsRes = await synthesizeInterviewTts({
-          text,
-          voice_name: voiceProfile,
-        });
-        if (ttsRes.ok && ttsRes.audio_b64) {
-          const mime = ttsRes.mime_type || 'audio/wav';
-          const audio = new Audio(`data:${mime};base64,${ttsRes.audio_b64}`);
-          audio.playbackRate = speechRate;
-          audioRef.current = audio;
-          audio.onended = () => {
-            if (audioRef.current === audio) audioRef.current = null;
-            setIsSpeaking(false);
-          };
-          audio.onerror = () => {
-            if (audioRef.current === audio) audioRef.current = null;
-            setIsSpeaking(false);
-          };
-          await audio.play();
-          return;
-        }
-      } catch {
-        // Gracefully fall back to browser Web Speech synthesis below
-      }
+      return new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (completed: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearCaptionTimer();
+          if (pendingSpeechResolveRef.current === finish) pendingSpeechResolveRef.current = null;
+          if (completed) setCaption({ text: clean, progress: clean.length });
+          setIsSpeaking(false);
+          resolve(completed);
+        };
+        pendingSpeechResolveRef.current = finish;
 
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.rate = speechRate;
-        const voices = window.speechSynthesis.getVoices();
-        const chosen =
-          voices.find((v) => v.voiceURI === selectedBrowserVoiceUri) ||
-          voices.find((v) => v.lang.startsWith('en') && v.localService) ||
-          voices.find((v) => v.lang.startsWith('en'));
-        if (chosen) utter.voice = chosen;
-        utter.onend = () => setIsSpeaking(false);
-        utter.onerror = () => setIsSpeaking(false);
-        window.speechSynthesis.speak(utter);
-      } else {
-        setIsSpeaking(false);
-      }
+        const startEstimatedCaptions = (durationMs: number) => {
+          clearCaptionTimer();
+          const started = Date.now();
+          captionTimerRef.current = window.setInterval(() => {
+            const ratio = Math.min(1, (Date.now() - started) / Math.max(800, durationMs));
+            setCaption({ text: clean, progress: Math.round(clean.length * ratio) });
+          }, 120);
+        };
+
+        const useBrowserVoice = () => {
+          if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+            // No speech engine: show captions only, then continue the flow.
+            startEstimatedCaptions((clean.length / 14) * 1000);
+            setTimeout(() => finish(true), Math.min(9000, (clean.length / 14) * 1000));
+            return;
+          }
+          const utter = new SpeechSynthesisUtterance(clean);
+          utter.rate = speechRate;
+          const voices = window.speechSynthesis.getVoices();
+          const chosen =
+            voices.find((v) => v.voiceURI === selectedBrowserVoiceUri) ||
+            voices.find((v) => v.lang.startsWith('en') && v.localService) ||
+            voices.find((v) => v.lang.startsWith('en'));
+          if (chosen) utter.voice = chosen;
+          let boundarySeen = false;
+          utter.onboundary = (ev: SpeechSynthesisEvent) => {
+            boundarySeen = true;
+            clearCaptionTimer();
+            const end = clean.indexOf(' ', ev.charIndex);
+            setCaption({ text: clean, progress: end === -1 ? clean.length : end });
+          };
+          utter.onstart = () => {
+            window.setTimeout(() => {
+              if (!boundarySeen && !settled) startEstimatedCaptions((clean.length / (14 * speechRate)) * 1000);
+            }, 400);
+          };
+          utter.onend = () => finish(true);
+          utter.onerror = (ev) => {
+            const err = (ev as SpeechSynthesisErrorEvent).error;
+            finish(err !== 'canceled' && err !== 'interrupted' ? true : false);
+          };
+          window.speechSynthesis.speak(utter);
+        };
+
+        (async () => {
+          try {
+            const ttsRes = await synthesizeInterviewTts({ text: clean, voice_name: voiceProfile });
+            if (settled) return;
+            if (ttsRes.ok !== false && ttsRes.audio_b64) {
+              const mime = ttsRes.mime_type || 'audio/wav';
+              const audio = new Audio(`data:${mime};base64,${ttsRes.audio_b64}`);
+              audio.playbackRate = speechRate;
+              audioRef.current = audio;
+              audio.onloadedmetadata = () => {
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                  startEstimatedCaptions((audio.duration * 1000) / speechRate);
+                }
+              };
+              audio.onended = () => {
+                if (audioRef.current === audio) audioRef.current = null;
+                finish(true);
+              };
+              audio.onerror = () => {
+                if (audioRef.current === audio) audioRef.current = null;
+                useBrowserVoice();
+              };
+              await audio.play();
+              return;
+            }
+          } catch {
+            // fall through to browser speech synthesis
+          }
+          if (!settled) useBrowserVoice();
+        })();
+      });
     },
-    [voiceProfile, speechRate, selectedBrowserVoiceUri, stopSpeechPlayback],
+    [voiceProfile, speechRate, selectedBrowserVoiceUri, stopSpeechPlayback, stopListening, clearCaptionTimer],
   );
+
+  const startListening = useCallback(() => {
+    if (unmountedRef.current || recognitionRef.current) return;
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setMicSupported(false);
+      return;
+    }
+    stopSpeechPlayback();
+    finalTranscriptRef.current = answerTextRef.current.trim();
+    wantListeningRef.current = true;
+
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (event) => {
+      let interim = '';
+      const start = event.resultIndex ?? 0;
+      for (let i = start; i < event.results.length; i += 1) {
+        const piece = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalTranscriptRef.current = `${finalTranscriptRef.current} ${piece}`.trim();
+        } else {
+          interim += piece;
+        }
+      }
+      setInterimText(interim);
+      const combined = `${finalTranscriptRef.current} ${interim}`.trim();
+      setAnswerText(combined);
+      if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = window.setTimeout(() => {
+        if (answerTextRef.current.trim().length >= 5) submitRef.current();
+      }, SILENCE_AUTO_SUBMIT_MS);
+    };
+    rec.onerror = (ev) => {
+      const code = ev?.error;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        wantListeningRef.current = false;
+        setMicSupported(false);
+        setError('Microphone speech recognition was blocked. Type your answer or allow microphone access.');
+      }
+    };
+    rec.onend = () => {
+      if (recognitionRef.current !== rec) return;
+      recognitionRef.current = null;
+      setListening(false);
+      if (wantListeningRef.current && !unmountedRef.current) {
+        window.setTimeout(() => {
+          if (wantListeningRef.current && !recognitionRef.current) startListening();
+        }, 350);
+      }
+    };
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+    }
+  }, [stopSpeechPlayback]);
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -327,55 +509,78 @@ function ActiveProctoredInterview({
   }, [session?.conversation?.length]);
 
   useEffect(() => {
-    if (!voiceEnabled || !session?.conversation?.length) return;
+    if (!session?.conversation?.length) return;
     const aiTurns = session.conversation.filter((t) => t.sender === 'ai');
     const unplayed = aiTurns.filter((t) => !spokenTurnIdsRef.current.has(t.id));
     if (unplayed.length === 0) return;
 
     unplayed.forEach((t) => spokenTurnIdsRef.current.add(t.id));
     const combinedText = unplayed.map((t) => t.text).join(' ');
-    speakText(combinedText);
-  }, [session?.conversation, voiceEnabled, speakText]);
+    const completedNow = session.status === 'completed';
+
+    (async () => {
+      let finished = true;
+      if (voiceEnabled) {
+        finished = await speakText(combinedText);
+      } else {
+        setCaption({ text: combinedText, progress: combinedText.length });
+      }
+      if (unmountedRef.current || !finished) return;
+      if (!completedNow && autoMicRef.current) {
+        startListening();
+      }
+    })();
+  }, [session?.conversation, session?.status, voiceEnabled, speakText, startListening]);
+
+  // When the interview ends: release mic/camera immediately, then return automatically.
+  useEffect(() => {
+    if (session?.status !== 'completed') return;
+    stopListening();
+    void proctorCtx.finishProctoring();
+    setReturnCountdown(Math.round(RETURN_AFTER_COMPLETE_MS / 1000));
+    const tick = window.setInterval(() => {
+      setReturnCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : prev));
+    }, 1000);
+    // Wait for the closing speech to finish (max extra 25s), then go back.
+    const startedAt = Date.now();
+    const poll = window.setInterval(() => {
+      const speaking = Boolean(audioRef.current) || (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking);
+      if ((!speaking && Date.now() - startedAt > RETURN_AFTER_COMPLETE_MS) || Date.now() - startedAt > 30000) {
+        window.clearInterval(poll);
+        window.clearInterval(tick);
+        onExit();
+      }
+    }, 600);
+    return () => {
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.status]);
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
-      recognitionRef.current?.stop();
+      unmountedRef.current = true;
+      stopListening();
       stopSpeechPlayback();
+      if (returnTimerRef.current !== null) window.clearTimeout(returnTimerRef.current);
     };
-  }, [stopSpeechPlayback]);
+  }, [stopSpeechPlayback, stopListening]);
+
+  useEffect(() => {
+    answerTextRef.current = answerText;
+  }, [answerText]);
 
   const toggleDictation = () => {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionInstance;
-      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setError('Voice dictation is unavailable in this browser; please type your response.');
+    if (listening) {
+      stopListening();
+      setAutoMic(false);
       return;
     }
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-    stopSpeechPlayback();
-    const rec = new SpeechRec();
-    rec.continuous = true;
-    rec.interimResults = false;
-    rec.lang = 'en-US';
-    rec.onresult = (event) => {
-      const pieces: string[] = [];
-      for (let i = 0; i < event.results.length; i += 1) {
-        pieces.push(event.results[i][0].transcript);
-      }
-      setAnswerText(pieces.join(' ').trim());
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    rec.start();
-    setListening(true);
+    setAutoMic(true);
+    setError(null);
+    startListening();
   };
 
   if (initializing) {
@@ -441,10 +646,10 @@ function ActiveProctoredInterview({
     },
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentQid) return;
-    const text = answerText.trim();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!currentQid || evaluating) return;
+    const text = (answerTextRef.current || answerText).trim();
     if (text.length < 5) {
       setError('Please enter at least 5 characters before sending your response.');
       return;
@@ -453,10 +658,7 @@ function ActiveProctoredInterview({
     setEvaluating(true);
     setError(null);
     stopSpeechPlayback();
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-    }
+    stopListening();
 
     try {
       const updated = await submitInterviewAnswer(session.id, {
@@ -466,6 +668,8 @@ function ActiveProctoredInterview({
       setSession(updated);
       onSessionSynced(updated);
       setAnswerText('');
+      answerTextRef.current = '';
+      finalTranscriptRef.current = '';
       if (updated.status === 'completed') {
         await proctorCtx.finishProctoring();
       }
@@ -476,9 +680,13 @@ function ActiveProctoredInterview({
         return;
       }
       setError(msg);
+      if (autoMicRef.current) startListening();
     } finally {
       setEvaluating(false);
     }
+  };
+  submitRef.current = () => {
+    void handleSubmit();
   };
 
   const conversation = session.conversation || [];
@@ -573,6 +781,66 @@ function ActiveProctoredInterview({
               </div>
               <p className="text-[11px] ui-text-muted truncate">{orbStatusCopy[orbState].subtitle}</p>
             </div>
+          </div>
+
+          <div
+            className="mx-5 mt-4 rounded-xl p-4 surface-subtle border border-[var(--border-hairline)] space-y-2"
+            aria-live="polite"
+            aria-label="Live captions"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold ui-text-cyan">
+              <span className="inline-flex items-center gap-1.5">
+                <Bot className="w-3.5 h-3.5" />
+                {isSpeaking
+                  ? `${voiceProfile} is speaking · Live Captions`
+                  : listening
+                    ? 'Listening to you · Live Transcript'
+                    : evaluating
+                      ? 'Analyzing your response...'
+                      : 'Live Captions'}
+              </span>
+              {!isCompleted && (
+                <label className="inline-flex items-center gap-1.5 cursor-pointer ui-text-muted font-medium">
+                  <input
+                    type="checkbox"
+                    checked={autoMic}
+                    onChange={(e) => {
+                      setAutoMic(e.target.checked);
+                      if (!e.target.checked) stopListening();
+                    }}
+                    className="accent-blue-600"
+                  />
+                  <span>Auto microphone</span>
+                </label>
+              )}
+            </div>
+            <p className="text-sm leading-relaxed min-h-[2.75rem]">
+              {caption ? (
+                <>
+                  <span className="font-semibold">{caption.text.slice(0, caption.progress)}</span>
+                  <span className="ui-text-muted">{caption.text.slice(caption.progress)}</span>
+                </>
+              ) : (
+                <span className="ui-text-muted">The interviewer will speak the first question shortly...</span>
+              )}
+            </p>
+            {listening && (
+              <p className="text-xs ui-text-secondary border-t border-[var(--border-hairline)] pt-2">
+                <span className="font-semibold">You: </span>
+                {answerText || <span className="ui-text-muted">Speak now — your answer is sent automatically after a short pause.</span>}
+                {interimText && <span className="ui-text-muted"> …</span>}
+              </p>
+            )}
+            {!micSupported && (
+              <p className="text-[11px] text-amber-300">
+                Automatic speech recognition is unavailable here. Type your answer and press Send Response.
+              </p>
+            )}
+            {isCompleted && returnCountdown !== null && (
+              <p className="text-xs text-emerald-400 font-semibold">
+                Interview complete · camera and microphone are off · returning automatically...
+              </p>
+            )}
           </div>
 
           <div className="p-5 space-y-4 max-h-[440px] overflow-y-auto">

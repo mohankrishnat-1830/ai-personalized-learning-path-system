@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Play,
+  Send,
   Lightbulb,
   CheckCircle2,
   XCircle,
@@ -19,8 +20,10 @@ import {
   fetchCodingProblems,
   fetchCodingSubmissions,
   requestCodingHint,
+  runCodingSamples,
   runSqlTerminal,
   submitCodingSolution,
+  type CodingDryRunResult,
 } from '../../api/practiceApi';
 import { extractApiError } from '../../api/client';
 import type {
@@ -60,7 +63,21 @@ const ALL_LANGUAGES: CodingLanguage[] = [
 
 export function CodingLabPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const requestedProblemId = searchParams.get('problemId');
+  const returnTimerRef = useRef<number | null>(null);
+
+  const [dryRun, setDryRun] = useState<CodingDryRunResult | null>(null);
+  const [dryRunning, setDryRunning] = useState(false);
+  const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string>('/student/my-learning');
+
+  useEffect(
+    () => () => {
+      if (returnTimerRef.current !== null) window.clearTimeout(returnTimerRef.current);
+    },
+    [],
+  );
 
   const [problems, setProblems] = useState<CodingProblem[]>([]);
   const [submissions, setSubmissions] = useState<CodingSubmission[]>([]);
@@ -95,6 +112,7 @@ export function CodingLabPage() {
     setLanguage(defaultLang);
     setCode(p.starter_code?.[defaultLang] || '');
     setLastResult(null);
+    setDryRun(null);
     setShowReferenceSolution(false);
     setSqlTerminalResult(null);
     setHintText(null);
@@ -160,6 +178,28 @@ export function CodingLabPage() {
     }
   };
 
+  const handleRunCode = async (proctorCtx: ProctorRuntimeContext) => {
+    if (!selected) return;
+    setDryRunning(true);
+    setError(null);
+    try {
+      if (language === 'sql') {
+        await handleRunSqlTerminal(code);
+      }
+      const res = await runCodingSamples(selected.id, { language, code });
+      setDryRun(res);
+    } catch (err) {
+      const msg = extractApiError(err, 'Code execution failed.');
+      if (msg.toLowerCase().includes('proctoring') || msg.toLowerCase().includes('locked')) {
+        proctorCtx.markExternallyLocked(msg);
+        return;
+      }
+      setError(msg);
+    } finally {
+      setDryRunning(false);
+    }
+  };
+
   const handleRun = async (proctorCtx: ProctorRuntimeContext) => {
     if (!selected) return;
     setRunning(true);
@@ -172,9 +212,16 @@ export function CodingLabPage() {
       });
       setLastResult(sub);
       setSubmissions((prev) => [sub, ...prev]);
-      if (language === 'sql') {
-        await handleRunSqlTerminal(code);
-      }
+      setDryRun(null);
+      // Final submission: release camera/mic/fullscreen immediately, then return automatically.
+      await proctorCtx.finishProctoring();
+      const target = selected.course_id ? `/student/courses/${selected.course_id}` : '/student/my-learning';
+      setReturnTo(target);
+      setSubmittedNotice(
+        `Assessment submitted — ${sub.passed_count}/${sub.total_cases} test cases passed (${sub.pass_percentage}%). Camera and microphone are now off. Returning automatically...`,
+      );
+      if (returnTimerRef.current !== null) window.clearTimeout(returnTimerRef.current);
+      returnTimerRef.current = window.setTimeout(() => navigate(target), 3500);
     } catch (err) {
       const msg = extractApiError(err, 'Code execution failed.');
       if (msg.toLowerCase().includes('proctoring') || msg.toLowerCase().includes('locked')) {
@@ -462,26 +509,84 @@ export function CodingLabPage() {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleRun(proctorCtx)}
-                      disabled={running || !selected}
-                      className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
-                    >
-                      {running ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {running
-                          ? 'Evaluating...'
-                          : isSqlMode
-                            ? 'Submit SQL Solution'
-                            : 'Run & Submit Code'}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRunCode(proctorCtx)}
+                        disabled={dryRunning || running || !selected || Boolean(submittedNotice)}
+                        className="ui-btn-primary px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {dryRunning ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                        <span>{dryRunning ? 'Running...' : 'Run Code'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRun(proctorCtx)}
+                        disabled={running || dryRunning || !selected || Boolean(submittedNotice)}
+                        className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {running ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>{running ? 'Submitting...' : 'Submit Assessment'}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {submittedNotice && (
+                    <div
+                      role="status"
+                      className="rounded-xl p-3.5 text-xs border border-emerald-800 bg-emerald-950/40 text-emerald-200 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <span>{submittedNotice}</span>
+                      <button
+                        type="button"
+                        onClick={() => navigate(returnTo)}
+                        className="ui-btn-outline px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Go back now
+                      </button>
+                    </div>
+                  )}
+
+                  {dryRun && !submittedNotice && (
+                    <div className="space-y-2 pt-3 border-t border-[var(--border-hairline)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+                        <span className="flex items-center gap-2">
+                          {dryRun.passed_all ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-amber-400" />
+                          )}
+                          Sample Run: {dryRun.passed_count}/{dryRun.total_cases} passed · not submitted yet
+                        </span>
+                        <span className="text-xs font-mono-tabular ui-text-muted">{dryRun.runtime_ms}ms</span>
+                      </div>
+                      {dryRun.test_results.map((tr) => (
+                        <div
+                          key={tr.case_number}
+                          className="surface-subtle rounded-lg p-2.5 text-xs font-mono-tabular space-y-0.5"
+                        >
+                          <div className={tr.passed ? 'text-emerald-400' : 'text-red-400'}>
+                            Case {tr.case_number}: {tr.passed ? 'Passed' : 'Failed'}
+                          </div>
+                          <div><span className="ui-text-muted">In:</span> {tr.input.replace(/\n/g, ' | ')}</div>
+                          <div><span className="ui-text-muted">Expected:</span> {tr.expected_output}</div>
+                          <div><span className="ui-text-muted">Actual:</span> {tr.actual_output}</div>
+                          {tr.stderr && <div className="text-rose-300 whitespace-pre-wrap">{tr.stderr}</div>}
+                        </div>
+                      ))}
+                      <p className="text-[11px] ui-text-muted">
+                        Run Code only tests the sample cases. Use Submit Assessment to grade all cases and finish.
+                      </p>
+                    </div>
+                  )}
 
                   {hintText && (
                     <div className="surface-subtle rounded-xl p-3.5 text-xs leading-relaxed">

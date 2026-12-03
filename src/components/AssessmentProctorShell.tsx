@@ -156,10 +156,13 @@ export function AssessmentProctorShell({
   const audioRafRef = useRef<number | null>(null);
   const visionRef = useRef<VisionMonitorController | null>(null);
   const lastEventAtRef = useRef<Record<string, number>>({});
+  const mediaDisposedRef = useRef(false);
   const sessionRef = useRef<ProctoringSession | null>(null);
   sessionRef.current = session;
+  const [sessionCompleted, setSessionCompleted] = useState(false);
 
   const stopMediaStreams = useCallback(() => {
+    mediaDisposedRef.current = true;
     if (visionRef.current) {
       visionRef.current.dispose();
       visionRef.current = null;
@@ -173,9 +176,25 @@ export function AssessmentProctorShell({
       audioCtxRef.current = null;
     }
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current.getTracks().forEach((t) => {
+        t.enabled = false;
+        t.stop();
+      });
       streamRef.current = null;
     }
+    if (videoPreviewRef.current) {
+      const attached = videoPreviewRef.current.srcObject;
+      if (attached && typeof (attached as MediaStream).getTracks === 'function') {
+        (attached as MediaStream).getTracks().forEach((t) => {
+          t.enabled = false;
+          t.stop();
+        });
+      }
+      videoPreviewRef.current.pause();
+      videoPreviewRef.current.srcObject = null;
+    }
+    setCameraVerified(false);
+    setMicrophoneVerified(false);
     setMicLevel(0);
   }, []);
 
@@ -200,10 +219,10 @@ export function AssessmentProctorShell({
   }, []);
 
   useEffect(() => {
-    if (videoPreviewRef.current && streamRef.current) {
+    if (!mediaDisposedRef.current && !sessionCompleted && videoPreviewRef.current && streamRef.current) {
       videoPreviewRef.current.srcObject = streamRef.current;
     }
-  }, [phase, setupStep, cameraVerified]);
+  }, [phase, setupStep, cameraVerified, sessionCompleted]);
 
   const startMicMeter = useCallback((stream: MediaStream) => {
     const AudioCtx =
@@ -268,6 +287,8 @@ export function AssessmentProctorShell({
 
   const handleCheckCameraAndMic = async () => {
     stopMediaStreams();
+    mediaDisposedRef.current = false;
+    setSessionCompleted(false);
     setError(null);
     await checkNetworkAndBrowser();
 
@@ -281,6 +302,13 @@ export function AssessmentProctorShell({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      if (mediaDisposedRef.current) {
+        stream.getTracks().forEach((t) => {
+          t.enabled = false;
+          t.stop();
+        });
+        return;
+      }
       streamRef.current = stream;
       const hasCam = stream.getVideoTracks().some((t) => t.readyState === 'live');
       const hasMic = stream.getAudioTracks().some((t) => t.readyState === 'live');
@@ -298,6 +326,13 @@ export function AssessmentProctorShell({
     } catch {
       try {
         const videoOnly = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        if (mediaDisposedRef.current) {
+          videoOnly.getTracks().forEach((t) => {
+            t.enabled = false;
+            t.stop();
+          });
+          return;
+        }
         streamRef.current = videoOnly;
         if (videoPreviewRef.current) {
           videoPreviewRef.current.srcObject = videoOnly;
@@ -479,16 +514,16 @@ export function AssessmentProctorShell({
 
   // Active countdown timer
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (phase !== 'active' || sessionCompleted) return;
     const timer = window.setInterval(() => {
       setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [phase]);
+  }, [phase, sessionCompleted]);
 
   // Continuous AI Vision Monitoring Loop + Track Liveness
   useEffect(() => {
-    if (phase !== 'active' || !cameraVerified || !videoPreviewRef.current) return;
+    if (phase !== 'active' || sessionCompleted || !cameraVerified || !videoPreviewRef.current) return;
     let active = true;
     let monitor: VisionMonitorController | null = null;
     let consecutiveNoFace = 0;
@@ -584,11 +619,11 @@ export function AssessmentProctorShell({
         visionRef.current = null;
       }
     };
-  }, [phase, cameraVerified, recordViolation]);
+  }, [phase, sessionCompleted, cameraVerified, recordViolation]);
 
   // 15-second Server Heartbeat Loop
   useEffect(() => {
-    if (phase !== 'active' || !session?.id) return;
+    if (phase !== 'active' || sessionCompleted || !session?.id) return;
     const sid = session.id;
     const hb = window.setInterval(async () => {
       try {
@@ -608,11 +643,11 @@ export function AssessmentProctorShell({
       }
     }, 15000);
     return () => window.clearInterval(hb);
-  }, [phase, session?.id, onlineStatus, latencyMs, cameraVerified, microphoneVerified, stopMediaStreams]);
+  }, [phase, sessionCompleted, session?.id, onlineStatus, latencyMs, cameraVerified, microphoneVerified, stopMediaStreams]);
 
   // Browser Lockdown Listeners
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (phase !== 'active' || sessionCompleted) return;
 
     const onVisibility = () => {
       if (document.hidden) {
@@ -710,10 +745,11 @@ export function AssessmentProctorShell({
       document.removeEventListener('selectstart', onSelectStart);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [phase, allowEditorInput, recordViolation]);
+  }, [phase, sessionCompleted, allowEditorInput, recordViolation]);
 
   const finishProctoring = useCallback(async () => {
     const current = sessionRef.current;
+    setSessionCompleted(true);
     stopMediaStreams();
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
