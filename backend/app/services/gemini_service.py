@@ -6,6 +6,7 @@ is unconfigured or set to a placeholder so local development never crashes.
 import json
 import os
 import re
+from datetime import datetime, timezone
 from typing import Any
 from flask import current_app
 
@@ -506,37 +507,49 @@ def generate_caring_closing_and_report(
 
     recommendations: list[dict] = []
     if avg_depth < 74:
+        action_text = "Solve 2 Intermediate challenges in the Coding & SQL Lab and articulate Big-O & boundary edge cases aloud."
         recommendations.append(
             {
                 "title": "Deepen Applied Coding & Complexity Trade-offs",
-                "action": "Solve 2 Intermediate challenges in the Coding & SQL Lab and articulate Big-O & boundary edge cases aloud.",
+                "reason": action_text,
+                "action": action_text,
                 "priority": "High",
+                "action_path": "/student/coding-lab",
                 "link": "/student/coding-lab",
             }
         )
     if avg_clarity < 74 or avg_conf < 72:
+        action_text = "Use the Situation → Architecture Choice → Trade-off → Outcome 4-part template when responding verbally."
         recommendations.append(
             {
                 "title": "Structured Answer Delivery Practice",
-                "action": "Use the Situation → Architecture Choice → Trade-off → Outcome 4-part template when responding verbally.",
+                "reason": action_text,
+                "action": action_text,
                 "priority": "Medium",
-                "link": "/student/interview",
+                "action_path": "/student/ai-interview",
+                "link": "/student/ai-interview",
             }
         )
     if weak_topics:
+        action_text = f"Complete the ML-recommended revision sprint on '{weak_topics[0]}' to boost readiness by +6–9%."
         recommendations.append(
             {
                 "title": f"Remediate Priority Topic: {weak_topics[0]}",
-                "action": f"Complete the ML-recommended revision sprint on '{weak_topics[0]}' to boost readiness by +6–9%.",
+                "reason": action_text,
+                "action": action_text,
                 "priority": "High",
-                "link": "/student/recommendations",
+                "action_path": "/student/ai-learning-path",
+                "link": "/student/ai-learning-path",
             }
         )
+    group_action = "Schedule a 30-minute peer discussion or whiteboarding session inside your Study Groups cohort."
     recommendations.append(
         {
             "title": "Peer Mock Review Cohort",
-            "action": "Schedule a 30-minute peer discussion or whiteboarding session inside your Study Groups cohort.",
+            "reason": group_action,
+            "action": group_action,
             "priority": "Normal",
+            "action_path": "/student/study-groups",
             "link": "/student/study-groups",
         }
     )
@@ -563,6 +576,12 @@ def generate_caring_closing_and_report(
         )
 
     readiness_delta = round((avg_score - (ml_readiness_score or 65.0)) * 0.28, 1)
+    trajectory_note = (
+        "Strong interview alignment reinforces your ML exam readiness forecast."
+        if avg_score >= 72
+        else "Addressing the prioritized concept gaps above will lift both interview and ML readiness scores."
+    )
+    delta_prefix = "+" if readiness_delta >= 0 else ""
     return {
         "caring_closing": caring_closing,
         "final_report": {
@@ -574,25 +593,30 @@ def generate_caring_closing_and_report(
             "composite_score": avg_score,
             "overall_grade": grade,
             "readiness_verdict": verdict,
+            "pillars": {
+                "communication": avg_clarity,
+                "technical_knowledge": avg_depth,
+                "confidence": avg_conf,
+                "relevance": avg_rel,
+            },
             "pillar_averages": {
                 "clarity": avg_clarity,
                 "technical_depth": avg_depth,
                 "confidence": avg_conf,
                 "relevance": avg_rel,
             },
+            "strengths": strengths[:5],
             "key_strengths": strengths[:5],
             "priority_gaps": gaps[:5],
             "recommendations": recommendations[:4],
+            "ml_readiness_impact": f"Projected ML readiness delta: {delta_prefix}{readiness_delta}%. {trajectory_note}",
             "ml_impact": {
                 "baseline_readiness": round(float(ml_readiness_score or avg_score), 1),
                 "projected_readiness_delta": readiness_delta,
-                "trajectory_note": (
-                    "Strong interview alignment reinforces your ML exam readiness forecast."
-                    if avg_score >= 72
-                    else "Addressing the prioritized concept gaps above will lift both interview and ML readiness scores."
-                ),
+                "trajectory_note": trajectory_note,
             },
             "caring_note": caring_closing,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
         },
     }
 

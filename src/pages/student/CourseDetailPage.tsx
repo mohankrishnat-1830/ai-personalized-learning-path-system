@@ -37,11 +37,13 @@ import {
   ALLOWED_VIDEO_SPEEDS,
   clampVideoPlaybackRate,
   computeTopicStepState,
+  extractYouTubeVideoId,
   formatDurationMinutes,
   isDirectVideoFile,
   toEmbedVideoUrl,
 } from '../../utils/lms';
 import { formatShortDate } from '../../utils/validation';
+import { YouTubeLecturePlayer } from '../../components/YouTubeLecturePlayer';
 import './CourseDetailPage.css';
 
 export function CourseDetailPage() {
@@ -131,7 +133,6 @@ export function CourseDetailPage() {
     rate: number,
     forceComplete = false,
   ) => {
-    if (!courseId || !detail?.enrollment) return;
     const clampedRate = clampVideoPlaybackRate(rate);
     const targetPct = forceComplete ? 100 : Math.min(100, Math.max(0, Math.round(pct)));
     setWatchPctByTopic((prev) => ({
@@ -139,8 +140,10 @@ export function CourseDetailPage() {
       [topicId]: Math.max(prev[topicId] ?? 0, targetPct),
     }));
 
+    if (!courseId || !detail?.enrollment) return;
+
     const prevSynced = syncedThresholdRef.current[topicId] ?? 0;
-    if (!forceComplete && targetPct < 90 && targetPct - prevSynced < 25) {
+    if (!forceComplete && targetPct < 90 && targetPct - prevSynced < 5) {
       return;
     }
     if (prevSynced >= 100 && !forceComplete) return;
@@ -475,6 +478,7 @@ export function CourseDetailPage() {
             ) : (
               topicVideos.map((vid) => {
                 const embedUrl = toEmbedVideoUrl(vid.url);
+                const ytVideoId = extractYouTubeVideoId(vid.url);
                 const directFile = isDirectVideoFile(vid.url);
                 const isPlayerOpen = Boolean(activeVideoIds[vid.id] ?? true);
                 const currentSpeed = videoSpeedById[vid.id] ?? 1.0;
@@ -560,6 +564,19 @@ export function CourseDetailPage() {
                               syncTopicVideoWatch(topic.id, 100, e.currentTarget.playbackRate, true);
                             }}
                             className="course-detail__media-frame w-full rounded-lg"
+                          />
+                        ) : ytVideoId ? (
+                          <YouTubeLecturePlayer
+                            videoId={ytVideoId}
+                            title={vid.title}
+                            playbackRate={currentSpeed}
+                            initialWatchPct={topicWatchPct}
+                            onSpeedClamped={(clamped) =>
+                              setVideoSpeedById((prev) => ({ ...prev, [vid.id]: clamped }))
+                            }
+                            onProgress={(pct, rate, force) => {
+                              void syncTopicVideoWatch(topic.id, pct, rate, force);
+                            }}
                           />
                         ) : (
                           <div className="space-y-2">
@@ -684,7 +701,7 @@ export function CourseDetailPage() {
                     <div className="text-[11px] ui-text-muted">Enroll above to open this lab.</div>
                   ) : stepState.codingUnlocked ? (
                     <Link
-                      to={`/student/coding-lab?problemId=${lab.id}`}
+                      to={`/student/coding-lab?courseId=${course.id}&topicId=${topic.id}&problemId=${lab.id}`}
                       className="ui-btn-primary w-full py-2 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5"
                     >
                       <Code2 className="w-3.5 h-3.5" />

@@ -202,6 +202,7 @@ export interface CodingProblem {
   course_title?: string;
   topic_id?: string | null;
   topic_title?: string;
+  topic_order?: number;
   supported_languages?: CodingLanguage[];
   sql_schema?: string;
   sql_seed?: string;
@@ -372,22 +373,36 @@ export interface InterviewSession {
   final_report?: {
     overall_grade: string;
     composite_score: number;
-    pillars: {
+    pillars?: {
       communication: number;
       technical_knowledge: number;
       confidence: number;
       relevance: number;
     };
-    strengths: string[];
-    priority_gaps: string[];
-    ml_readiness_impact: string;
+    pillar_averages?: {
+      clarity: number;
+      technical_depth: number;
+      confidence: number;
+      relevance: number;
+    };
+    strengths?: string[];
+    key_strengths?: string[];
+    priority_gaps?: string[];
+    ml_readiness_impact?: string;
+    ml_impact?: {
+      baseline_readiness?: number;
+      projected_readiness_delta?: number;
+      trajectory_note?: string;
+    };
     recommendations: Array<{
       title: string;
-      reason: string;
-      action_path: string;
+      reason?: string;
+      action?: string;
+      action_path?: string;
+      link?: string;
       priority: string;
     }>;
-    generated_at: string;
+    generated_at?: string;
   } | null;
   questions: InterviewQuestionItem[];
   responses: InterviewEvaluation[];

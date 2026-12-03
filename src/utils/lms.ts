@@ -27,6 +27,34 @@ export function isDirectVideoFile(url: string): boolean {
   return clean.endsWith('.mp4') || clean.endsWith('.webm') || clean.endsWith('.ogg');
 }
 
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const parts = parsed.pathname.split('/').filter(Boolean);
+
+    if (host.includes('youtube.com')) {
+      if (parsed.pathname.startsWith('/embed/') && parts[1]) {
+        return parts[1];
+      }
+      if ((parts[0] === 'shorts' || parts[0] === 'live') && parts[1]) {
+        return parts[1];
+      }
+      const vParam = parsed.searchParams.get('v');
+      if (vParam) return vParam;
+    }
+
+    if (host === 'youtu.be' && parts[0]) {
+      return parts[0];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function toEmbedVideoUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -35,26 +63,11 @@ export function toEmbedVideoUrl(rawUrl: string): string | null {
     if (trimmed.startsWith('/')) {
       return trimmed;
     }
+    const ytId = extractYouTubeVideoId(trimmed);
+    if (ytId) {
+      return `https://www.youtube.com/embed/${ytId}`;
+    }
     const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-
-    if (host.includes('youtube.com')) {
-      if (parsed.pathname.startsWith('/embed/')) {
-        return trimmed;
-      }
-      const videoId = parsed.searchParams.get('v');
-      if (videoId) {
-        return `https://www.youtube.com/embed/${videoId}`;
-      }
-    }
-
-    if (host === 'youtu.be') {
-      const videoId = parsed.pathname.replace(/^\//, '').split('/')[0];
-      if (videoId) {
-        return `https://www.youtube.com/embed/${videoId}`;
-      }
-    }
-
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null;
   } catch {
     return null;

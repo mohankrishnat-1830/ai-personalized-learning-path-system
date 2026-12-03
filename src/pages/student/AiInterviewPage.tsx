@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -77,6 +77,16 @@ interface SpeechRecognitionInstance {
 const SILENCE_AUTO_SUBMIT_MS = 3800;
 const RETURN_AFTER_COMPLETE_MS = 4500;
 
+function normalizeStudentRoute(rawPath?: string): string {
+  const path = (rawPath || '').trim();
+  if (!path) return '/student/ai-learning-path';
+  if (path === '/student/interview') return '/student/ai-interview';
+  if (path === '/student/learning-path' || path === '/student/recommendations') {
+    return '/student/ai-learning-path';
+  }
+  return path;
+}
+
 function FinalInterviewReportCard({
   session,
 }: {
@@ -85,18 +95,32 @@ function FinalInterviewReportCard({
   const report = session.final_report;
   if (!report) return null;
 
+  const commScore = report.pillars?.communication ?? report.pillar_averages?.clarity ?? 0;
+  const techScore = report.pillars?.technical_knowledge ?? report.pillar_averages?.technical_depth ?? 0;
+  const confScore = report.pillars?.confidence ?? report.pillar_averages?.confidence ?? 0;
+  const relScore = report.pillars?.relevance ?? report.pillar_averages?.relevance ?? 0;
+
   const pillarData = [
-    { pillar: 'Communication', score: report.pillars.communication },
-    { pillar: 'Technical', score: report.pillars.technical_knowledge },
-    { pillar: 'Confidence', score: report.pillars.confidence },
-    { pillar: 'Relevance', score: report.pillars.relevance },
+    { pillar: 'Communication', score: commScore },
+    { pillar: 'Technical', score: techScore },
+    { pillar: 'Confidence', score: confScore },
+    { pillar: 'Relevance', score: relScore },
   ];
+
+  const strengths = report.strengths ?? report.key_strengths ?? [];
+  const priorityGaps = report.priority_gaps ?? [];
+  const mlImpactText =
+    typeof report.ml_readiness_impact === 'string' && report.ml_readiness_impact.trim()
+      ? report.ml_readiness_impact
+      : report.ml_impact?.trajectory_note || 'Aligned with your current ML exam readiness forecast.';
+  const responsesCount = (session.responses || []).length;
+  const questionsCount = (session.questions || []).length;
 
   return (
     <section className="surface-card rounded-2xl p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="ai-report-grade font-display">{report.overall_grade}</div>
+          <div className="ai-report-grade font-display">{report.overall_grade || 'B+'}</div>
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold ui-text-cyan">
               <Award className="w-4 h-4" />
@@ -106,14 +130,14 @@ function FinalInterviewReportCard({
               {session.category} · {session.role_focus}
             </h2>
             <p className="text-xs font-mono-tabular ui-text-muted">
-              Composite Score: {report.composite_score}% · {session.responses.length}/
-              {session.questions.length} rounds completed
+              Composite Score: {report.composite_score ?? session.average_score}% · {responsesCount}/
+              {questionsCount} rounds completed
             </p>
           </div>
         </div>
         <div className="surface-subtle rounded-xl px-4 py-2.5 text-xs max-w-md">
           <div className="font-semibold ui-text-cyan">ML Readiness Impact</div>
-          <p className="mt-0.5 ui-text-secondary leading-relaxed">{report.ml_readiness_impact}</p>
+          <p className="mt-0.5 ui-text-secondary leading-relaxed">{mlImpactText}</p>
         </div>
       </div>
 
@@ -145,9 +169,9 @@ function FinalInterviewReportCard({
         <div className="lg:col-span-6 space-y-4">
           <div className="surface-subtle rounded-xl p-4 space-y-2">
             <div className="text-xs font-semibold text-emerald-400">Demonstrated Strengths</div>
-            {report.strengths.length > 0 ? (
+            {strengths.length > 0 ? (
               <ul className="space-y-1.5 text-xs ui-text-secondary list-disc pl-4">
-                {report.strengths.map((item, idx) => (
+                {strengths.map((item, idx) => (
                   <li key={`${item}-${idx}`}>{item}</li>
                 ))}
               </ul>
@@ -158,9 +182,9 @@ function FinalInterviewReportCard({
 
           <div className="surface-subtle rounded-xl p-4 space-y-2">
             <div className="text-xs font-semibold text-amber-400">Priority Improvement Gaps</div>
-            {report.priority_gaps.length > 0 ? (
+            {priorityGaps.length > 0 ? (
               <ul className="space-y-1.5 text-xs ui-text-secondary list-disc pl-4">
-                {report.priority_gaps.map((gap, idx) => (
+                {priorityGaps.map((gap, idx) => (
                   <li key={`${gap}-${idx}`}>{gap}</li>
                 ))}
               </ul>
@@ -180,7 +204,7 @@ function FinalInterviewReportCard({
             {report.recommendations.map((rec, idx) => (
               <Link
                 key={`${rec.title}-${idx}`}
-                to={rec.action_path || '/student/learning-path'}
+                to={normalizeStudentRoute(rec.action_path || rec.link)}
                 className="surface-subtle rounded-xl p-4 flex flex-col justify-between gap-2 hover:opacity-90 transition-opacity"
               >
                 <div className="space-y-1">
@@ -191,7 +215,7 @@ function FinalInterviewReportCard({
                     <ArrowUpRight className="w-3.5 h-3.5 ui-text-cyan shrink-0" />
                   </div>
                   <div className="text-xs font-semibold">{rec.title}</div>
-                  <p className="text-[11px] ui-text-muted leading-relaxed">{rec.reason}</p>
+                  <p className="text-[11px] ui-text-muted leading-relaxed">{rec.reason || rec.action || ''}</p>
                 </div>
               </Link>
             ))}
@@ -1040,6 +1064,7 @@ function ActiveProctoredInterview({
 
 export function AiInterviewPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const urlCourseId = searchParams.get('courseId') || '';
 
   const [sessions, setSessions] = useState<InterviewSession[]>([]);
@@ -1153,6 +1178,10 @@ export function AiInterviewPage() {
             onSessionSynced={handleSessionSynced}
             onExit={() => {
               setProctoredActive(false);
+              if (urlCourseId) {
+                navigate(`/student/courses/${urlCourseId}`);
+                return;
+              }
               load();
             }}
           />

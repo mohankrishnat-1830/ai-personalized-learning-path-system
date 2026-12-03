@@ -196,7 +196,7 @@ export function QuizRunnerPage() {
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             {result.next_coding_problem_id && (
               <Link
-                to={`/student/coding-lab?problemId=${result.next_coding_problem_id}`}
+                to={`/student/coding-lab?courseId=${quiz.course_id}${quiz.topic_id ? `&topicId=${quiz.topic_id}` : ''}&problemId=${result.next_coding_problem_id}`}
                 className="gradient-accent-btn px-4 py-2.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Code2 className="w-4 h-4" />

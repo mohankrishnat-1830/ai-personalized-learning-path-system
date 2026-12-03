@@ -86,17 +86,6 @@ export function AdminLayout() {
     [hasPermission],
   );
 
-  const topbarPills = useMemo(
-    () =>
-      [
-        { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
-        { to: '/admin/courses', label: 'Courses A–Z', icon: BookOpen, permissions: ['courses.manage', 'curriculum.manage'] },
-        { to: '/admin/proctoring', label: 'Proctoring', icon: Eye, permissions: ['proctoring.view'] },
-        { to: '/admin/security', label: 'RBAC', icon: ShieldCheck, permissions: ['security.audit', 'managers.assign', 'compliance.manage'] },
-      ].filter((p) => !p.permissions || p.permissions.some((perm) => hasPermission(perm))),
-    [hasPermission],
-  );
-
   const commandItems: CommandItem[] = useMemo(
     () =>
       visibleNavItems.map((item) => ({
@@ -207,11 +196,16 @@ export function AdminLayout() {
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const showHeader = !isDesktopCollapsed && item.section !== lastSection;
+            const isFirstGroup = lastSection === '';
             lastSection = item.section;
             return (
               <React.Fragment key={item.to}>
                 {showHeader && (
-                  <div className="admin-shell__section-label px-3 pt-3 pb-1 text-[10px] font-bold">
+                  <div
+                    className={`admin-shell__section-label px-3 pb-1 text-[10px] font-bold ${
+                      isFirstGroup ? 'pt-2' : 'admin-shell__section-divider pt-3 mt-2'
+                    }`}
+                  >
                     {item.section}
                   </div>
                 )}
@@ -330,26 +324,6 @@ export function AdminLayout() {
               </span>
               <span className="admin-shell__breadcrumb-current">{activeItem?.label || 'Operations'}</span>
             </div>
-
-            <nav aria-label="Quick admin navigation" className="hidden xl:flex items-center gap-1 ml-2">
-              {topbarPills.map((pill) => {
-                const PIcon = pill.icon;
-                return (
-                  <NavLink
-                    key={pill.to}
-                    to={pill.to}
-                    className={({ isActive }) =>
-                      `admin-shell__top-pill px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
-                        isActive ? 'admin-shell__top-pill--active' : ''
-                      }`
-                    }
-                  >
-                    <PIcon className="w-3.5 h-3.5" />
-                    <span>{pill.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

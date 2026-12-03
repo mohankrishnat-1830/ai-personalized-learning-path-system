@@ -99,7 +99,7 @@ def list_unified_calendar():
                     "scope": "personal",
                     "completed": False,
                     "editable": False,
-                    "link": "/student/recommendations",
+                    "link": "/student/ai-learning-path",
                     "created_by_name": "Adaptive ML Engine",
                 }
             )

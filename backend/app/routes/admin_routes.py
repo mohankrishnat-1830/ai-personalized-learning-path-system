@@ -435,7 +435,7 @@ def perform_student_360_action(student_id: str):
             title="New Course Assigned",
             message=f"{g.current_user['full_name']} enrolled you in a course. Check Learning Path to begin.",
             category="course",
-            link="/student/learning-path",
+            link="/student/ai-learning-path",
         )
         return success_response(data={"action": action, "enrollment": enr}, message="Student enrolled in course.")
 
@@ -547,7 +547,7 @@ def perform_student_360_action(student_id: str):
             title="AI Interview Assigned",
             message=f"{g.current_user['full_name']} scheduled an AI Voice Interview for '{course_title}'.",
             category="interview",
-            link="/student/interview",
+            link="/student/ai-interview",
         )
         return success_response(data={"action": action, "trigger": serialize_doc(trigger_doc)}, message="AI Interview assigned to student.")
 

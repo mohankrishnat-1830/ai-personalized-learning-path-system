@@ -77,3 +77,11 @@ npm run build
 cd backend
 pytest -q tests/
 ```
+
+---
+
+## Documentation & Architecture Diagrams
+
+- [System Architecture & Diagrams Guide](./documentation/SYSTEM_ARCHITECTURE_GUIDE.md) — End-to-end architecture, RBAC sequence, YouTube watch monitoring, AI interview state lifecycle, ML pipeline, ER diagram, and deployment topology
+- [Detailed Project Architecture](./documentation/PROJECT_ARCHITECTURE.md)
+- [Copyright & Licensing](./documentation/COPYRIGHT_AND_LICENSE.md)

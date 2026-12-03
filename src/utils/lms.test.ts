@@ -5,6 +5,7 @@ import {
   clampVideoPlaybackRate,
   computeCompletionPercentage,
   computeTopicStepState,
+  extractYouTubeVideoId,
   filterCourses,
   formatCountdown,
   formatDurationMinutes,
@@ -143,4 +144,20 @@ test('summarizeQuizNavigator tallies attended, not attended, marked for review, 
   assert.equal(summary.markedForReviewCount, 2);
   assert.equal(summary.attendedAndReviewedCount, 1);
   assert.equal(summary.totalMarks, 10);
+});
+
+test('extractYouTubeVideoId and toEmbedVideoUrl parse standard, short, embed, shorts, and live URLs', () => {
+  assert.equal(extractYouTubeVideoId('https://youtu.be/RJ733wzbNoA?si=6F5rZHzx8684jBdq'), 'RJ733wzbNoA');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=oBt53YbR9Kk&t=12s'), 'oBt53YbR9Kk');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/shorts/abc123XYZ'), 'abc123XYZ');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/live/live9876'), 'live9876');
+  assert.equal(
+    toEmbedVideoUrl('https://youtu.be/RJ733wzbNoA?si=6F5rZHzx8684jBdq'),
+    'https://www.youtube.com/embed/RJ733wzbNoA',
+  );
+  assert.equal(
+    toEmbedVideoUrl('https://www.youtube.com/shorts/abc123XYZ'),
+    'https://www.youtube.com/embed/abc123XYZ',
+  );
+  assert.equal(extractYouTubeVideoId('/api/v1/uploads/demo_lecture.mp4'), null);
 });

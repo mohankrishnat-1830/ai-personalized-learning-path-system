@@ -23,6 +23,10 @@ def ctx():
     for col in (
         "users",
         "user_sessions",
+        "courses",
+        "topics",
+        "enrollments",
+        "progress",
         "coding_problems",
         "coding_submissions",
         "interview_questions",
@@ -60,12 +64,47 @@ def ctx():
         ]
     ).inserted_ids
 
+    course_id = db.courses.insert_one(
+        {
+            "title": "Algorithms Track",
+            "slug": "algo-track-flow",
+            "category": "Computer Science",
+            "difficulty": "Intermediate",
+            "description": "Topic-linked coding & lecture track.",
+            "is_published": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+    ).inserted_id
+    topic_id = db.topics.insert_one(
+        {
+            "course_id": course_id,
+            "title": "Prefix & Array Fundamentals",
+            "difficulty": "Beginner",
+            "order": 1,
+            "created_at": now,
+            "updated_at": now,
+        }
+    ).inserted_id
+    db.enrollments.insert_one(
+        {
+            "user_id": ids[1],
+            "course_id": course_id,
+            "progress_percentage": 0,
+            "status": "in_progress",
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+
     problem_id = db.coding_problems.insert_one(
         {
             "title": "Sum Two Numbers",
             "topic": "Basics",
             "difficulty": "Easy",
             "problem_mode": "code",
+            "course_id": course_id,
+            "topic_id": topic_id,
             "supported_languages": ["python"],
             "test_cases": [
                 {"input": "4 5", "expected_output": "9", "is_hidden": False},
@@ -98,7 +137,15 @@ def ctx():
         admin_h = {"Authorization": f"Bearer {generate_jwt_token(str(ids[0]), 'admin', 'flow.admin@cognifypath.edu')}"}
         stu_h = {"Authorization": f"Bearer {generate_jwt_token(str(ids[1]), 'student', 'flow.student@cognifypath.edu')}"}
     with app.test_client() as client:
-        yield {"client": client, "admin": admin_h, "student": stu_h, "problem_id": str(problem_id), "db": db}
+        yield {
+            "client": client,
+            "admin": admin_h,
+            "student": stu_h,
+            "problem_id": str(problem_id),
+            "course_id": str(course_id),
+            "topic_id": str(topic_id),
+            "db": db,
+        }
 
 
 def test_run_code_only_checks_visible_cases_and_persists_nothing(ctx):
@@ -160,6 +207,16 @@ def test_admin_can_review_completed_interview_and_it_persists(ctx):
         assert ans.status_code == 200
         session = ans.get_json()["data"]["session"]
     assert session["status"] == "completed"
+    report = session["final_report"]
+    assert set(("communication", "technical_knowledge", "confidence", "relevance")).issubset(
+        report["pillars"].keys()
+    )
+    assert isinstance(report["strengths"], list)
+    assert isinstance(report["priority_gaps"], list)
+    assert isinstance(report["ml_readiness_impact"], str)
+    for rec in report.get("recommendations", []):
+        assert rec.get("action_path", "").startswith("/student/")
+        assert rec.get("action_path") not in ("/student/interview", "/student/learning-path", "/student/recommendations")
 
     listing = c.get("/api/v1/admin/interviews/sessions", headers=ctx["admin"])
     assert listing.status_code == 200
@@ -187,3 +244,47 @@ def test_admin_can_review_completed_interview_and_it_persists(ctx):
         headers=ctx["student"],
     )
     assert denied.status_code == 403
+
+
+def test_coding_problems_enriched_and_scoped_by_topic(ctx):
+    res = ctx["client"].get(
+        f"/api/v1/coding/problems?topic_id={ctx['topic_id']}",
+        headers=ctx["student"],
+    )
+    assert res.status_code == 200
+    probs = res.get_json()["data"]["problems"]
+    assert len(probs) == 1
+    assert probs[0]["course_title"] == "Algorithms Track"
+    assert probs[0]["topic_title"] == "Prefix & Array Fundamentals"
+
+
+def test_video_watch_percentage_incremental_and_unlock(ctx):
+    res_mid = ctx["client"].post(
+        "/api/v1/progress/video-complete",
+        json={
+            "course_id": ctx["course_id"],
+            "topic_id": ctx["topic_id"],
+            "watch_percentage": 40,
+            "playback_rate": 1.25,
+        },
+        headers=ctx["student"],
+    )
+    assert res_mid.status_code == 200
+    d_mid = res_mid.get_json()["data"]
+    assert d_mid["watch_percentage"] == 40.0
+    assert d_mid["video_completed"] is False
+
+    res_done = ctx["client"].post(
+        "/api/v1/progress/video-complete",
+        json={
+            "course_id": ctx["course_id"],
+            "topic_id": ctx["topic_id"],
+            "watch_percentage": 92,
+            "playback_rate": 1.5,
+        },
+        headers=ctx["student"],
+    )
+    assert res_done.status_code == 200
+    d_done = res_done.get_json()["data"]
+    assert d_done["watch_percentage"] == 92.0
+    assert d_done["video_completed"] is True

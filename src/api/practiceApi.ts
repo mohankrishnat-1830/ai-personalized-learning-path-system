@@ -24,7 +24,12 @@ function normalizeId<T extends RawDoc>(doc: T): T & { id: string } {
   return { ...doc, id: resolved };
 }
 
-export async function fetchCodingProblems(params?: { topic?: string; difficulty?: string }): Promise<CodingProblem[]> {
+export async function fetchCodingProblems(params?: {
+  topic?: string;
+  difficulty?: string;
+  course_id?: string;
+  topic_id?: string;
+}): Promise<CodingProblem[]> {
   const res = await apiClient.get<ApiResponse<{ problems: RawDoc[] }>>('/coding/problems', { params });
   return res.data.data.problems.map((p) => normalizeId(p) as unknown as CodingProblem);
 }

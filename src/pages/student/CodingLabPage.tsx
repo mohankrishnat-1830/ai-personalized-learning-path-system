@@ -65,12 +65,18 @@ export function CodingLabPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const requestedProblemId = searchParams.get('problemId');
+  const requestedTopicId = searchParams.get('topicId');
+  const requestedCourseId = searchParams.get('courseId');
   const returnTimerRef = useRef<number | null>(null);
 
   const [dryRun, setDryRun] = useState<CodingDryRunResult | null>(null);
   const [dryRunning, setDryRunning] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
   const [returnTo, setReturnTo] = useState<string>('/student/my-learning');
+  const [scopeToTopic, setScopeToTopic] = useState<boolean>(
+    Boolean(requestedTopicId || requestedProblemId),
+  );
+  const [courseFilter, setCourseFilter] = useState<string>(requestedCourseId || 'all');
 
   useEffect(
     () => () => {
@@ -119,6 +125,11 @@ export function CodingLabPage() {
   };
 
   useEffect(() => {
+    setScopeToTopic(Boolean(requestedTopicId || requestedProblemId));
+    setCourseFilter(requestedCourseId || 'all');
+  }, [requestedProblemId, requestedTopicId, requestedCourseId]);
+
+  useEffect(() => {
     const loadAll = async () => {
       setLoading(true);
       setError(null);
@@ -128,7 +139,10 @@ export function CodingLabPage() {
         setSubmissions(subs);
         if (probs.length > 0) {
           const initial =
-            (requestedProblemId && probs.find((p) => p.id === requestedProblemId)) || probs[0];
+            (requestedProblemId && probs.find((p) => p.id === requestedProblemId)) ||
+            (requestedTopicId && probs.find((p) => p.topic_id === requestedTopicId)) ||
+            (requestedCourseId && probs.find((p) => p.course_id === requestedCourseId)) ||
+            probs[0];
           applyProblemSelection(initial);
         }
       } catch (err) {
@@ -138,7 +152,7 @@ export function CodingLabPage() {
       }
     };
     loadAll();
-  }, [requestedProblemId]);
+  }, [requestedProblemId, requestedTopicId, requestedCourseId]);
 
   const handleLanguageChange = (lang: CodingLanguage) => {
     setLanguage(lang);
@@ -247,9 +261,43 @@ export function CodingLabPage() {
     }
   };
 
+  const solvedIds = new Set(submissions.filter((s) => s.passed_all).map((s) => s.problem_id));
+  const focusTopicId = requestedTopicId || (scopeToTopic ? selected?.topic_id || null : null);
   const topics = Array.from(new Set(problems.map((p) => p.topic)));
-  const visibleProblems =
-    topicFilter === 'all' ? problems : problems.filter((p) => p.topic === topicFilter);
+  const coursesList = Array.from(
+    new Map(
+      problems
+        .filter((p) => p.course_id && p.course_title)
+        .map((p) => [p.course_id as string, p.course_title as string]),
+    ).entries(),
+  );
+
+  const visibleProblems = problems.filter((p) => {
+    if (scopeToTopic && focusTopicId) {
+      return p.topic_id === focusTopicId;
+    }
+    if (scopeToTopic && requestedProblemId) {
+      return p.id === requestedProblemId;
+    }
+    if (courseFilter !== 'all' && p.course_id !== courseFilter) return false;
+    if (topicFilter !== 'all' && p.topic !== topicFilter) return false;
+    return true;
+  });
+
+  const groupedByCourseTopic: Array<{ key: string; courseLabel: string; topicLabel: string; items: CodingProblem[] }> = [];
+  const groupMap = new Map<string, number>();
+  for (const p of visibleProblems) {
+    const cLabel = p.course_title || 'General Algorithms & Practice';
+    const tLabel = p.topic_title || p.topic || 'Core Topic';
+    const key = `${cLabel}::${tLabel}`;
+    const existingIdx = groupMap.get(key);
+    if (existingIdx !== undefined) {
+      groupedByCourseTopic[existingIdx].items.push(p);
+    } else {
+      groupMap.set(key, groupedByCourseTopic.length);
+      groupedByCourseTopic.push({ key, courseLabel: cLabel, topicLabel: tLabel, items: [p] });
+    }
+  }
   const stats = summarizeCodingStats(submissions);
   const problemHistory = selected
     ? submissions.filter((s) => s.problem_id === selected.id).slice(0, 6)
@@ -321,55 +369,112 @@ export function CodingLabPage() {
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
               <aside className="xl:col-span-4 space-y-4">
                 <div className="surface-card rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-display text-base font-semibold whitespace-nowrap shrink-0">
-                      Lab Problems
+                      {scopeToTopic && (focusTopicId || requestedProblemId) ? 'Topic Coding Challenge' : 'Lab Problems'}
                     </h2>
-                    <select
-                      value={topicFilter}
-                      onChange={(e) => setTopicFilter(e.target.value)}
-                      aria-label="Filter problems by topic"
-                      className="ui-field text-xs px-2.5 py-1.5 rounded-lg outline-none"
+                    <button
+                      type="button"
+                      onClick={() => setScopeToTopic((prev) => !prev)}
+                      className="ui-btn-outline px-2.5 py-1 text-[11px] font-semibold rounded-lg cursor-pointer whitespace-nowrap"
                     >
-                      <option value="all">All Topics</option>
-                      {topics.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                      {scopeToTopic && (focusTopicId || requestedProblemId)
+                        ? 'Show All Lab Problems'
+                        : 'Focus Current Topic'}
+                    </button>
                   </div>
 
-                  <div className="divide-y max-h-60 overflow-y-auto pr-1">
-                    {visibleProblems.map((p) => {
-                      const active = selected?.id === p.id;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => applyProblemSelection(p)}
-                          className="w-full text-left py-2.5 first:pt-1 last:pb-1 cursor-pointer transition-colors"
+                  {scopeToTopic && selected && (
+                    <div className="surface-subtle rounded-xl px-3 py-2 text-[11px] space-y-0.5">
+                      <div className="font-semibold ui-text-cyan truncate">
+                        {selected.course_title || 'Focused Curriculum Track'}
+                      </div>
+                      <div className="ui-text-secondary truncate">
+                        Topic: {selected.topic_title || selected.topic} ({visibleProblems.length}{' '}
+                        {visibleProblems.length === 1 ? 'problem' : 'problems'})
+                      </div>
+                    </div>
+                  )}
+
+                  {!scopeToTopic && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {coursesList.length > 0 && (
+                        <select
+                          value={courseFilter}
+                          onChange={(e) => setCourseFilter(e.target.value)}
+                          aria-label="Filter problems by course"
+                          className="ui-field text-xs px-2.5 py-1.5 rounded-lg outline-none"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`text-xs font-semibold ${
-                                active ? 'coding-lab__problem-title--active' : 'coding-lab__problem-title'
-                              }`}
-                            >
-                              {p.title}
-                            </span>
-                            {p.problem_mode === 'sql' && (
-                              <span className="coding-lab__mode-badge coding-lab__mode-badge--sql">
-                                SQL DB
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] mt-0.5 ui-text-muted">
-                            {p.topic} · {p.difficulty} · {p.marks ?? 10} pts
-                          </div>
-                        </button>
-                      );
-                    })}
+                          <option value="all">All Courses</option>
+                          {coursesList.map(([cid, ctitle]) => (
+                            <option key={cid} value={cid}>
+                              {ctitle}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <select
+                        value={topicFilter}
+                        onChange={(e) => setTopicFilter(e.target.value)}
+                        aria-label="Filter problems by topic"
+                        className="ui-field text-xs px-2.5 py-1.5 rounded-lg outline-none"
+                      >
+                        <option value="all">All Topics</option>
+                        {topics.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                    {groupedByCourseTopic.map((group) => (
+                      <div key={group.key} className="space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider ui-text-muted pt-1 border-t border-[var(--border-hairline)] first:border-t-0">
+                          {group.courseLabel} · {group.topicLabel}
+                        </div>
+                        <div className="divide-y">
+                          {group.items.map((p) => {
+                            const active = selected?.id === p.id;
+                            const isSolved = solvedIds.has(p.id);
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => applyProblemSelection(p)}
+                                className="w-full text-left py-2 cursor-pointer transition-colors"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`text-xs font-semibold flex items-center gap-1.5 ${
+                                      active ? 'coding-lab__problem-title--active' : 'coding-lab__problem-title'
+                                    }`}
+                                  >
+                                    {isSolved && (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                    )}
+                                    <span>{p.title}</span>
+                                  </span>
+                                  {p.problem_mode === 'sql' && (
+                                    <span className="coding-lab__mode-badge coding-lab__mode-badge--sql">
+                                      SQL DB
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] mt-0.5 ui-text-muted">
+                                  {p.difficulty} · {p.marks ?? 10} pts
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                    {groupedByCourseTopic.length === 0 && (
+                      <p className="text-xs ui-text-muted py-2">No coding problems match the current filter.</p>
+                    )}
                   </div>
                 </div>
 

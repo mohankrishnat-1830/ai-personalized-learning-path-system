@@ -56,13 +56,6 @@ const STUDENT_NAV_ITEMS = [
   { to: '/student/settings', label: 'Settings', section: 'Account', icon: Settings },
 ];
 
-const TOPBAR_QUICK_PILLS = [
-  { to: '/student/dashboard', label: 'Overview', icon: LayoutDashboard },
-  { to: '/student/my-learning', label: 'My Courses', icon: BookOpen },
-  { to: '/student/ai-learning-path', label: 'AI Path', icon: Route },
-  { to: '/student/coding-lab', label: 'Coding Lab', icon: Code2 },
-];
-
 const COMMAND_ITEMS: CommandItem[] = [
   ...STUDENT_NAV_ITEMS.map((item) => ({
     label: item.label,
@@ -229,11 +222,16 @@ export function StudentLayout() {
           {STUDENT_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const showHeader = !isDesktopCollapsed && item.section !== lastSection;
+            const isFirstGroup = lastSection === '';
             lastSection = item.section;
             return (
               <React.Fragment key={item.to}>
                 {showHeader && (
-                  <div className="student-shell__section-label px-3 pt-3 pb-1 text-[10px] font-bold">
+                  <div
+                    className={`student-shell__section-label px-3 pb-1 text-[10px] font-bold ${
+                      isFirstGroup ? 'pt-2' : 'student-shell__section-divider pt-3 mt-2'
+                    }`}
+                  >
                     {item.section}
                   </div>
                 )}
@@ -358,26 +356,6 @@ export function StudentLayout() {
               </span>
               <span className="student-shell__breadcrumb-current">{activeItem?.label || 'Workspace'}</span>
             </div>
-
-            <nav aria-label="Quick portal navigation" className="hidden xl:flex items-center gap-1 ml-2">
-              {TOPBAR_QUICK_PILLS.map((pill) => {
-                const PIcon = pill.icon;
-                return (
-                  <NavLink
-                    key={pill.to}
-                    to={pill.to}
-                    className={({ isActive }) =>
-                      `student-shell__top-pill px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
-                        isActive ? 'student-shell__top-pill--active' : ''
-                      }`
-                    }
-                  >
-                    <PIcon className="w-3.5 h-3.5" />
-                    <span>{pill.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

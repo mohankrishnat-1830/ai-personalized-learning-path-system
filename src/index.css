@@ -301,11 +301,29 @@
 
 .ui-row-divider {
   border-bottom: 1px solid var(--border-hairline);
+  transition: background-color 140ms ease;
+}
+
+.ui-row-divider:hover {
+  background-color: color-mix(in srgb, var(--surface-subtle) 70%, transparent);
+}
+
+.ui-row-divider:last-child {
+  border-bottom: none;
 }
 
 .ui-table-head {
-  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-strong);
   color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.ui-table-head th {
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
 }
 
 .divide-y > * {

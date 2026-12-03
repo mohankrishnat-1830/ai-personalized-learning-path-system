@@ -27,9 +27,13 @@
   letter-spacing: 0.08em;
 }
 
+.student-shell__section-divider {
+  border-top: 1px solid var(--border-sidebar);
+}
+
 .student-shell__nav-link {
   color: var(--text-sidebar-muted);
-  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .student-shell__nav-link:hover {
@@ -39,6 +43,7 @@
 
 .student-shell__nav-link--active {
   color: #ffffff;
+  box-shadow: inset 3px 0 0 #38bdf8;
 }
 
 .student-shell__collapse-btn {
@@ -79,23 +84,6 @@
 .student-shell__breadcrumb-current {
   color: var(--text-primary);
   font-weight: 600;
-}
-
-.student-shell__top-pill {
-  color: var(--text-secondary);
-  border: 1px solid transparent;
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-}
-
-.student-shell__top-pill:hover {
-  color: var(--text-primary);
-  background-color: var(--surface-subtle);
-}
-
-.student-shell__top-pill--active {
-  color: var(--text-primary);
-  background-color: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--border-hairline));
 }
 
 .student-shell__quick-jump {

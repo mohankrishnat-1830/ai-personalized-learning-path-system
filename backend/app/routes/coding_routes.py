@@ -1046,13 +1046,40 @@ def list_coding_problems():
         if toid:
             query["topic_id"] = toid
 
+    courses_by_id = {
+        str(c["_id"]): c.get("title", "")
+        for c in db.courses.find({}, {"title": 1})
+    }
+    topics_by_id = {
+        str(t["_id"]): {
+            "title": t.get("title", ""),
+            "course_id": str(t.get("course_id") or ""),
+            "order": int(t.get("order") or 999),
+        }
+        for t in db.topics.find({}, {"title": 1, "course_id": 1, "order": 1})
+    }
+
     problems = []
     for doc in db.coding_problems.find(query).sort("created_at", DESCENDING):
         s = serialize_doc(doc)
         if g.current_user.get("role") == "student":
             s["test_cases"] = [tc for tc in s.get("test_cases", []) if not tc.get("is_hidden")]
+        tid_str = str(s.get("topic_id") or "")
+        topic_meta = topics_by_id.get(tid_str)
+        cid_str = str(s.get("course_id") or "") or (topic_meta["course_id"] if topic_meta else "")
+        s["course_id"] = cid_str or None
+        s["course_title"] = s.get("course_title") or courses_by_id.get(cid_str, "")
+        s["topic_title"] = s.get("topic_title") or (topic_meta["title"] if topic_meta else "")
+        s["topic_order"] = topic_meta["order"] if topic_meta else 999
         problems.append(s)
 
+    problems.sort(
+        key=lambda p: (
+            (p.get("course_title") or "zzz").lower(),
+            int(p.get("topic_order", 999)),
+            (p.get("title") or "").lower(),
+        )
+    )
     return success_response(data={"problems": problems}, message="Coding problems loaded.")
 
 
