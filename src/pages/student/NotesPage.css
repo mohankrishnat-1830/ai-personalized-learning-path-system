@@ -1,0 +1,11 @@
+.notes-page__note-card {
+  border: 1px solid var(--border-hairline);
+}
+
+.notes-page__schedule-list > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.notes-page__bookmark-link {
+  color: var(--accent-primary);
+}

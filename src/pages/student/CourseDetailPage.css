@@ -1,0 +1,134 @@
+.course-detail__progress-track {
+  background-color: var(--surface-subtle);
+}
+
+.course-detail__progress-fill {
+  background: var(--accent-gradient);
+}
+
+.course-detail__meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.course-detail__skill-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.course-detail__module-card {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  box-shadow: var(--card-shadow);
+}
+
+.course-detail__module-toggle {
+  transition: background-color 150ms ease;
+}
+
+.course-detail__module-toggle:hover {
+  background-color: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
+}
+
+.course-detail__syllabus-row {
+  border-top: 1px solid var(--border-hairline);
+  transition: background-color 150ms ease;
+}
+
+.course-detail__syllabus-row:hover {
+  background-color: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+}
+
+.course-detail__syllabus-row--active {
+  background-color: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-card));
+}
+
+.course-detail__step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border: 1px solid var(--border-hairline);
+}
+
+.course-detail__step-badge--done {
+  background-color: color-mix(in srgb, #10b981 14%, var(--surface-card));
+  border-color: color-mix(in srgb, #10b981 45%, var(--border-hairline));
+  color: #34d399;
+}
+
+[data-theme="adaptive"] .course-detail__step-badge--done {
+  color: #059669;
+}
+
+.course-detail__step-badge--active {
+  background-color: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-hairline));
+  color: var(--accent-primary);
+}
+
+.course-detail__step-badge--locked {
+  background-color: var(--surface-subtle);
+  color: var(--text-muted);
+}
+
+.course-detail__speed-btn {
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.course-detail__speed-btn--active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.course-detail__locked-box {
+  border: 1px dashed var(--border-hairline);
+  background-color: var(--surface-card);
+  color: var(--text-muted);
+}
+
+.course-detail__resources-grid {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.course-detail__media-frame {
+  border: 1px solid var(--border-hairline);
+}
+
+.course-detail__notes-box {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-subtle);
+}
+
+.course-detail__code-example {
+  font-family: var(--font-mono);
+  background-color: var(--surface-canvas);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+}

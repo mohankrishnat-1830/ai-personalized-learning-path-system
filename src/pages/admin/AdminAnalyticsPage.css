@@ -1,0 +1,54 @@
+.admin-analytics__kpi-icon--cobalt {
+  color: #1d4ed8;
+}
+
+.admin-analytics__kpi-icon--teal {
+  color: #0d9488;
+}
+
+.admin-analytics__kpi-icon--indigo {
+  color: #4f46e5;
+}
+
+.admin-analytics__kpi-icon--sky {
+  color: #0284c7;
+}
+
+.dark .admin-analytics__kpi-icon--cobalt {
+  color: #60a5fa;
+}
+
+.dark .admin-analytics__kpi-icon--teal {
+  color: #2dd4bf;
+}
+
+.dark .admin-analytics__kpi-icon--indigo {
+  color: #a5b4fc;
+}
+
+.dark .admin-analytics__kpi-icon--sky {
+  color: #38bdf8;
+}
+
+.admin-analytics__swatch {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 0.125rem;
+  flex-shrink: 0;
+}
+
+.admin-analytics__swatch--0 {
+  background-color: #10b981;
+}
+
+.admin-analytics__swatch--1 {
+  background-color: #d97706;
+}
+
+.admin-analytics__swatch--2 {
+  background-color: #1d4ed8;
+}
+
+.admin-analytics__swatch--3 {
+  background-color: #ef4444;
+}

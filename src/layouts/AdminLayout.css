@@ -1,0 +1,125 @@
+.admin-shell {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+.admin-shell__sidebar {
+  background-color: var(--surface-sidebar);
+  border-right: 1px solid var(--border-sidebar);
+}
+
+.admin-shell__mobile-drawer {
+  background-color: var(--surface-sidebar);
+}
+
+.admin-shell__backdrop {
+  background-color: rgba(2, 6, 23, 0.68);
+  backdrop-filter: blur(4px);
+}
+
+.admin-shell__brand-bar {
+  border-bottom: 1px solid var(--border-sidebar);
+}
+
+.admin-shell__role-caption {
+  color: var(--accent-cyan);
+}
+
+.admin-shell__section-label {
+  color: var(--text-sidebar-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.admin-shell__nav-link {
+  color: var(--text-sidebar-muted);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.admin-shell__nav-link:hover {
+  background-color: var(--surface-sidebar-hover);
+  color: var(--text-sidebar);
+}
+
+.admin-shell__nav-link--active {
+  color: #ffffff;
+}
+
+.admin-shell__collapse-btn {
+  color: var(--text-sidebar-muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.admin-shell__collapse-btn:hover {
+  background-color: var(--surface-sidebar-hover);
+  color: var(--text-sidebar);
+}
+
+.admin-shell__sidebar-footer {
+  border-top: 1px solid var(--border-sidebar);
+}
+
+.admin-shell__topbar {
+  background-color: var(--surface-topbar);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.admin-shell__menu-btn {
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+}
+
+.admin-shell__breadcrumb-pill {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.admin-shell__breadcrumb-muted {
+  color: var(--text-muted);
+}
+
+.admin-shell__breadcrumb-current {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.admin-shell__top-pill {
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.admin-shell__top-pill:hover {
+  color: var(--text-primary);
+  background-color: var(--surface-subtle);
+}
+
+.admin-shell__top-pill--active {
+  color: var(--text-primary);
+  background-color: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--border-hairline));
+}
+
+.admin-shell__quick-jump {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-canvas);
+  color: var(--text-muted);
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.admin-shell__quick-jump:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.admin-shell__profile-chip {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.admin-shell__avatar-fallback {
+  background: var(--accent-gradient);
+}

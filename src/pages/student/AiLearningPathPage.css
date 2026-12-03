@@ -1,0 +1,8 @@
+.ai-path__step-link {
+  color: var(--accent-primary);
+}
+
+.ai-path__assistant-reply {
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+}

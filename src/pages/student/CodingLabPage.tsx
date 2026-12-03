@@ -1,0 +1,672 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Play,
+  Lightbulb,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  ShieldCheck,
+  Database,
+  Terminal,
+  Table2,
+  ArrowLeft,
+  Scale,
+  BookOpen,
+  History,
+} from 'lucide-react';
+import {
+  fetchCodingProblems,
+  fetchCodingSubmissions,
+  requestCodingHint,
+  runSqlTerminal,
+  submitCodingSolution,
+} from '../../api/practiceApi';
+import { extractApiError } from '../../api/client';
+import type {
+  CodingLanguage,
+  CodingProblem,
+  CodingSubmission,
+  SqlTerminalResponse,
+} from '../../types/platform';
+import { summarizeCodingStats } from '../../utils/platform';
+import { detectCodingPasteBurst } from '../../utils/proctoring';
+import { formatShortDate } from '../../utils/validation';
+import {
+  AssessmentProctorShell,
+  type ProctorRuntimeContext,
+} from '../../components/AssessmentProctorShell';
+import './CodingLabPage.css';
+
+const LANGUAGE_META: Record<CodingLanguage, { label: string; engine: string }> = {
+  c: { label: 'C', engine: 'GCC C11' },
+  cpp: { label: 'C++', engine: 'G++ 17' },
+  java: { label: 'Java', engine: 'Java Sandbox' },
+  javascript: { label: 'JavaScript', engine: 'Node.js' },
+  python: { label: 'Python', engine: 'Python 3' },
+  react: { label: 'React', engine: 'JSX + esbuild' },
+  sql: { label: 'SQL (Database)', engine: 'SQLite3 Engine' },
+};
+
+const ALL_LANGUAGES: CodingLanguage[] = [
+  'c',
+  'cpp',
+  'java',
+  'javascript',
+  'python',
+  'react',
+  'sql',
+];
+
+export function CodingLabPage() {
+  const [searchParams] = useSearchParams();
+  const requestedProblemId = searchParams.get('problemId');
+
+  const [problems, setProblems] = useState<CodingProblem[]>([]);
+  const [submissions, setSubmissions] = useState<CodingSubmission[]>([]);
+  const [selected, setSelected] = useState<CodingProblem | null>(null);
+  const [language, setLanguage] = useState<CodingLanguage>('python');
+  const [code, setCode] = useState('');
+  const [topicFilter, setTopicFilter] = useState('all');
+
+  const [sqlTerminalResult, setSqlTerminalResult] = useState<SqlTerminalResponse | null>(null);
+  const [runningSql, setRunningSql] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [lastResult, setLastResult] = useState<CodingSubmission | null>(null);
+  const [showReferenceSolution, setShowReferenceSolution] = useState(false);
+  const [hintText, setHintText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const pickDefaultLanguage = (p: CodingProblem): CodingLanguage => {
+    if (p.problem_mode === 'sql') return 'sql';
+    const supported =
+      p.supported_languages && p.supported_languages.length > 0
+        ? p.supported_languages
+        : ALL_LANGUAGES;
+    return supported.includes('python') ? 'python' : supported[0];
+  };
+
+  const applyProblemSelection = (p: CodingProblem) => {
+    const defaultLang = pickDefaultLanguage(p);
+    setSelected(p);
+    setLanguage(defaultLang);
+    setCode(p.starter_code?.[defaultLang] || '');
+    setLastResult(null);
+    setShowReferenceSolution(false);
+    setSqlTerminalResult(null);
+    setHintText(null);
+  };
+
+  useEffect(() => {
+    const loadAll = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [probs, subs] = await Promise.all([fetchCodingProblems(), fetchCodingSubmissions()]);
+        setProblems(probs);
+        setSubmissions(subs);
+        if (probs.length > 0) {
+          const initial =
+            (requestedProblemId && probs.find((p) => p.id === requestedProblemId)) || probs[0];
+          applyProblemSelection(initial);
+        }
+      } catch (err) {
+        setError(extractApiError(err, 'Unable to load Coding Lab problems.'));
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadAll();
+  }, [requestedProblemId]);
+
+  const handleLanguageChange = (lang: CodingLanguage) => {
+    setLanguage(lang);
+    if (selected) {
+      setCode(selected.starter_code?.[lang] || '');
+    }
+    setLastResult(null);
+    setShowReferenceSolution(false);
+  };
+
+  const handleCodeChange = (nextCode: string, proctorCtx: ProctorRuntimeContext) => {
+    const burst = detectCodingPasteBurst(code, nextCode, 110);
+    if (burst.suspicious) {
+      void proctorCtx.reportCustomViolation(
+        'coding_paste_burst',
+        `Large external code injection (+${burst.addedChars} chars / +${burst.lineDelta} lines) detected in editor.`,
+      );
+    }
+    setCode(nextCode);
+  };
+
+  const handleRunSqlTerminal = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? code).trim();
+    if (!q) return;
+    setRunningSql(true);
+    setError(null);
+    try {
+      const res = await runSqlTerminal({
+        query: q,
+        problem_id: selected?.id,
+      });
+      setSqlTerminalResult(res);
+    } catch (err) {
+      setError(extractApiError(err, 'SQL terminal execution failed.'));
+    } finally {
+      setRunningSql(false);
+    }
+  };
+
+  const handleRun = async (proctorCtx: ProctorRuntimeContext) => {
+    if (!selected) return;
+    setRunning(true);
+    setError(null);
+    try {
+      const sub = await submitCodingSolution(selected.id, {
+        language,
+        code,
+        proctoring_session_id: proctorCtx.proctoringSessionId,
+      });
+      setLastResult(sub);
+      setSubmissions((prev) => [sub, ...prev]);
+      if (language === 'sql') {
+        await handleRunSqlTerminal(code);
+      }
+    } catch (err) {
+      const msg = extractApiError(err, 'Code execution failed.');
+      if (msg.toLowerCase().includes('proctoring') || msg.toLowerCase().includes('locked')) {
+        proctorCtx.markExternallyLocked(msg);
+        return;
+      }
+      setError(msg);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleHint = async () => {
+    if (!selected) return;
+    setHintLoading(true);
+    try {
+      const res = await requestCodingHint(selected.id, { language, code });
+      setHintText(`${res.hint} (${res.source})`);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load coding hint.'));
+    } finally {
+      setHintLoading(false);
+    }
+  };
+
+  const topics = Array.from(new Set(problems.map((p) => p.topic)));
+  const visibleProblems =
+    topicFilter === 'all' ? problems : problems.filter((p) => p.topic === topicFilter);
+  const stats = summarizeCodingStats(submissions);
+  const problemHistory = selected
+    ? submissions.filter((s) => s.problem_id === selected.id).slice(0, 6)
+    : [];
+
+  if (loading) {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <div className="surface-card rounded-2xl p-6 h-28 animate-pulse" />
+        <div className="surface-card rounded-2xl p-6 h-96 animate-pulse" />
+      </div>
+    );
+  }
+
+  const supportedForSelected: CodingLanguage[] =
+    selected?.supported_languages && selected.supported_languages.length > 0
+      ? selected.supported_languages
+      : ALL_LANGUAGES;
+  const isSqlMode = language === 'sql' || selected?.problem_mode === 'sql';
+
+  return (
+    <div className="space-y-6">
+      <section className="enterprise-hero-gradient rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-xs font-medium ui-text-cyan flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" />
+            <span>
+              AI Proctored Coding Lab · C · C++ · Java · JavaScript · Python · React · SQL Terminal
+            </span>
+          </div>
+          <h1 className="font-display text-2xl font-bold">
+            {selected ? selected.title : 'Multi-Language & Database Coding Lab'}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono-tabular">
+          <div>
+            <span className="ui-text-muted">Solved: </span>
+            <span className="font-bold">{stats.solvedCount} problems</span>
+          </div>
+          <div>
+            <span className="ui-text-muted">Pass Rate: </span>
+            <span className="font-bold">{stats.passRate}%</span>
+          </div>
+        </div>
+      </section>
+
+      <AssessmentProctorShell
+        assessmentType="coding_lab"
+        assessmentTitle={selected ? `Proctored Lab: ${selected.title}` : 'Proctored Multi-Language & SQL Lab'}
+        referenceId={selected?.id}
+        courseId={selected?.course_id || undefined}
+        courseTitle={selected?.course_title}
+        allowEditorInput
+        subtitle="Camera + AI monitoring, external paste burst guard, and fullscreen focus tracking are active."
+        durationMinutes={45}
+      >
+        {(proctorCtx) => (
+          <div className="space-y-5">
+            {error && (
+              <div
+                role="alert"
+                className="surface-card rounded-xl p-4 text-xs text-red-400 border border-red-800"
+              >
+                {error}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+              <aside className="xl:col-span-4 space-y-4">
+                <div className="surface-card rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-base font-semibold whitespace-nowrap shrink-0">
+                      Lab Problems
+                    </h2>
+                    <select
+                      value={topicFilter}
+                      onChange={(e) => setTopicFilter(e.target.value)}
+                      aria-label="Filter problems by topic"
+                      className="ui-field text-xs px-2.5 py-1.5 rounded-lg outline-none"
+                    >
+                      <option value="all">All Topics</option>
+                      {topics.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="divide-y max-h-60 overflow-y-auto pr-1">
+                    {visibleProblems.map((p) => {
+                      const active = selected?.id === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => applyProblemSelection(p)}
+                          className="w-full text-left py-2.5 first:pt-1 last:pb-1 cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-xs font-semibold ${
+                                active ? 'coding-lab__problem-title--active' : 'coding-lab__problem-title'
+                              }`}
+                            >
+                              {p.title}
+                            </span>
+                            {p.problem_mode === 'sql' && (
+                              <span className="coding-lab__mode-badge coding-lab__mode-badge--sql">
+                                SQL DB
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] mt-0.5 ui-text-muted">
+                            {p.topic} · {p.difficulty} · {p.marks ?? 10} pts
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {selected && (
+                  <div className="surface-card proctor-no-copy rounded-2xl p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-base font-semibold">{selected.title}</h3>
+                      <span className="text-[11px] font-mono-tabular ui-text-muted">
+                        {selected.marks ?? 10} Marks
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed ui-text-secondary">{selected.description}</p>
+                    <div className="text-[11px] font-mono-tabular ui-text-muted">
+                      Constraints: {selected.constraints}
+                    </div>
+
+                    {selected.copyright_owner && (
+                      <div className="text-[11px] ui-text-muted flex items-center gap-1.5 pt-1">
+                        <Scale className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          © {selected.copyright_owner} · {selected.license_type || 'Institutional License'}
+                        </span>
+                      </div>
+                    )}
+
+                    {isSqlMode && selected.sql_schema && (
+                      <div className="space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
+                        <div className="text-xs font-semibold flex items-center gap-1.5">
+                          <Database className="w-3.5 h-3.5 ui-text-cyan" />
+                          <span>Database Schema Reference</span>
+                        </div>
+                        <pre className="coding-lab__schema-box text-[11px] font-mono-tabular p-3 rounded-lg overflow-x-auto">
+                          {selected.sql_schema}
+                        </pre>
+                      </div>
+                    )}
+
+                    <div className="space-y-2 pt-2">
+                      <div className="text-xs font-semibold">Sample Test Cases</div>
+                      {selected.test_cases.map((tc, i) => (
+                        <div
+                          key={i}
+                          className="surface-subtle rounded-lg p-2.5 text-xs font-mono-tabular space-y-1"
+                        >
+                          <div>
+                            <span className="ui-text-muted">In:</span> {tc.input.replace(/\n/g, ' | ')}
+                          </div>
+                          <div>
+                            <span className="ui-text-muted">Expected:</span> {tc.expected_output}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </aside>
+
+              <section className="xl:col-span-8 space-y-4">
+                <div className="surface-card rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {supportedForSelected.map((lang) => (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() => handleLanguageChange(lang)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap ${
+                            language === lang ? 'coding-lab__lang-btn--active' : 'coding-lab__lang-btn'
+                          }`}
+                        >
+                          {LANGUAGE_META[lang]?.label || lang}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="text-[11px] font-mono-tabular ui-text-muted">
+                      Runtime: {LANGUAGE_META[language]?.engine || language}
+                    </div>
+                  </div>
+
+                  <textarea
+                    value={code}
+                    onChange={(e) => handleCodeChange(e.target.value, proctorCtx)}
+                    onCopy={(e) => {
+                      e.preventDefault();
+                      void proctorCtx.reportCustomViolation('copy_attempt', 'Copying code from the Coding Lab editor is restricted.');
+                    }}
+                    onCut={(e) => {
+                      e.preventDefault();
+                      void proctorCtx.reportCustomViolation('cut_attempt', 'Cutting code from the Coding Lab editor is restricted.');
+                    }}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      void proctorCtx.reportCustomViolation('paste_attempt', 'Pasting external code into the Coding Lab editor is blocked.');
+                    }}
+                    onDrop={(e) => e.preventDefault()}
+                    onContextMenu={(e) => e.preventDefault()}
+                    rows={isSqlMode ? 8 : 13}
+                    aria-label="Code and SQL query editor"
+                    spellCheck={false}
+                    className="ui-field w-full p-4 rounded-xl font-mono-tabular text-xs leading-relaxed outline-none"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleHint}
+                        disabled={hintLoading || !selected}
+                        className="ui-btn-outline px-3.5 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        <span>{hintLoading ? 'Generating...' : 'Guidance Hint'}</span>
+                      </button>
+
+                      {isSqlMode && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleRunSqlTerminal('.tables')}
+                            disabled={runningSql}
+                            className="ui-btn-outline px-3 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Table2 className="w-3.5 h-3.5" />
+                            <span>Inspect Tables (.tables)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRunSqlTerminal()}
+                            disabled={runningSql}
+                            className="ui-btn-primary px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Terminal className="w-3.5 h-3.5" />
+                            <span>{runningSql ? 'Executing...' : 'Run in SQL Terminal'}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRun(proctorCtx)}
+                      disabled={running || !selected}
+                      className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {running ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {running
+                          ? 'Evaluating...'
+                          : isSqlMode
+                            ? 'Submit SQL Solution'
+                            : 'Run & Submit Code'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {hintText && (
+                    <div className="surface-subtle rounded-xl p-3.5 text-xs leading-relaxed">
+                      <span className="font-semibold">Hint: </span>
+                      {hintText}
+                    </div>
+                  )}
+
+                  {isSqlMode && sqlTerminalResult && (
+                    <div className="coding-lab__sql-terminal rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between text-xs font-mono-tabular">
+                        <span className="flex items-center gap-1.5 font-semibold text-emerald-400">
+                          <Terminal className="w-3.5 h-3.5" />
+                          Database Terminal Output ({sqlTerminalResult.row_count} rows ·{' '}
+                          {sqlTerminalResult.execution_ms}ms)
+                        </span>
+                        {sqlTerminalResult.tables && sqlTerminalResult.tables.length > 0 && (
+                          <span className="text-slate-300">
+                            Tables: {sqlTerminalResult.tables.map((t) => t.name).join(', ')}
+                          </span>
+                        )}
+                      </div>
+
+                      {!sqlTerminalResult.ok ? (
+                        <pre className="text-xs font-mono-tabular text-rose-300 whitespace-pre-wrap">
+                          {sqlTerminalResult.error || 'SQL execution failed.'}
+                        </pre>
+                      ) : sqlTerminalResult.columns.length > 0 ? (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs font-mono-tabular border-collapse">
+                            <thead>
+                              <tr className="border-b border-slate-700 text-cyan-300">
+                                {sqlTerminalResult.columns.map((col) => (
+                                  <th key={col} className="py-1.5 px-2.5">
+                                    {col}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sqlTerminalResult.rows.map((row, rIdx) => (
+                                <tr key={rIdx} className="border-b border-slate-800 text-slate-100">
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="py-1.5 px-2.5">
+                                      {cell === null ? 'NULL' : String(cell)}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <pre className="text-xs font-mono-tabular text-slate-200 whitespace-pre-wrap">
+                          Statement executed successfully (0 rows returned).
+                        </pre>
+                      )}
+                    </div>
+                  )}
+
+                  {lastResult && (
+                    <div className="space-y-4 pt-3 border-t border-[var(--border-hairline)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+                        <span className="flex items-center gap-2">
+                          {lastResult.passed_all ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-red-400" />
+                          )}
+                          Evaluation: {lastResult.passed_count}/{lastResult.total_cases} Passed (
+                          {lastResult.pass_percentage}%) · Marks: {lastResult.marks_obtained ?? 0}/
+                          {lastResult.total_marks ?? selected?.marks ?? 10}
+                        </span>
+                        <span className="text-xs font-mono-tabular ui-text-muted">
+                          Runtime: {lastResult.runtime_ms}ms
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {lastResult.test_results.map((tr) => (
+                          <div key={tr.case_number} className="surface-subtle rounded-xl p-3 text-xs space-y-1">
+                            <div className="flex items-center justify-between font-semibold">
+                              <span>
+                                Case #{tr.case_number} {tr.is_hidden ? '(Hidden)' : ''}
+                              </span>
+                              {tr.passed ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-red-400" />
+                              )}
+                            </div>
+                            {!tr.is_hidden && (
+                              <div className="font-mono-tabular text-[11px] ui-text-muted space-y-0.5">
+                                <div>Expected: {tr.expected_output}</div>
+                                <div>Actual: {tr.actual_output || tr.stderr || '(empty)'}</div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {lastResult.improvement_suggestions && lastResult.improvement_suggestions.length > 0 && (
+                        <div className="surface-subtle rounded-xl p-3.5 text-xs space-y-1">
+                          <div className="font-semibold">Optimization &amp; Code Quality Feedback</div>
+                          <ul className="list-disc pl-4 ui-text-secondary space-y-0.5">
+                            {lastResult.improvement_suggestions.map((sg, idx) => (
+                              <li key={idx}>{sg}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {(lastResult.reference_solution || lastResult.solution_explanation) && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowReferenceSolution((v) => !v)}
+                            className="ui-btn-outline px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>
+                              {showReferenceSolution
+                                ? 'Hide Reference Solution'
+                                : 'View Reference Solution & Explanation'}
+                            </span>
+                          </button>
+
+                          {showReferenceSolution && (
+                            <div className="surface-subtle rounded-xl p-4 space-y-2 text-xs">
+                              {lastResult.solution_explanation && (
+                                <p className="ui-text-secondary">{lastResult.solution_explanation}</p>
+                              )}
+                              {lastResult.reference_solution && (
+                                <pre className="coding-lab__schema-box p-3 rounded-lg font-mono-tabular overflow-x-auto">
+                                  {lastResult.reference_solution}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {lastResult.passed_all && selected?.course_id && (
+                        <div className="pt-1 flex justify-end">
+                          <Link
+                            to={`/student/courses/${selected.course_id}`}
+                            onClick={() => {
+                              proctorCtx.finishProctoring();
+                            }}
+                            className="ui-btn-outline px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>Lab Completed · Return to Course Progression</span>
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {problemHistory.length > 0 && (
+                    <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2">
+                      <div className="text-xs font-semibold flex items-center gap-1.5 ui-text-muted">
+                        <History className="w-3.5 h-3.5" />
+                        <span>Submission History ({selected?.title})</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        {problemHistory.map((sub) => (
+                          <div key={sub.id} className="surface-subtle rounded-lg p-2.5 flex items-center justify-between gap-2">
+                            <span className="font-mono-tabular">
+                              {sub.language.toUpperCase()} · {sub.passed_count}/{sub.total_cases} ({sub.pass_percentage}%)
+                            </span>
+                            <span className={sub.invalidated ? 'text-red-400' : 'ui-text-muted'}>
+                              {sub.invalidated ? 'Invalidated' : formatShortDate(sub.created_at)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </AssessmentProctorShell>
+    </div>
+  );
+}

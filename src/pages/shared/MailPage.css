@@ -1,0 +1,94 @@
+/* ==========================================================================
+   Gmail-Format Role-Based Mail Workspace
+   ========================================================================== */
+
+.mail-shell {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  min-height: 640px;
+}
+
+.mail-rail {
+  border-right: 1px solid var(--border-hairline);
+  background-color: var(--surface-canvas);
+}
+
+.mail-folder-btn {
+  color: var(--text-secondary);
+  background-color: transparent;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mail-folder-btn:hover {
+  background-color: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.mail-folder-btn--active {
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.mail-toolbar {
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+}
+
+.mail-row {
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  transition: background-color 120ms ease;
+}
+
+.mail-row:hover {
+  background-color: var(--surface-subtle);
+}
+
+.mail-row--unread {
+  background-color: var(--surface-elevated);
+}
+
+.mail-message-card {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-elevated);
+}
+
+.mail-chip {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+}
+
+.mail-autocomplete {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.55);
+}
+
+.mail-autocomplete-item {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mail-autocomplete-item:last-child {
+  border-bottom: none;
+}
+
+.mail-autocomplete-item:hover {
+  background-color: var(--surface-subtle);
+}
+
+.mail-compose-overlay {
+  background-color: rgba(4, 4, 7, 0.72);
+}
+
+.mail-compose-dialog {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.65);
+}
+
+.mail-role-note {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-subtle);
+}

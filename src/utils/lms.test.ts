@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  classifyTopicMastery,
+  clampVideoPlaybackRate,
+  computeCompletionPercentage,
+  computeTopicStepState,
+  filterCourses,
+  formatCountdown,
+  formatDurationMinutes,
+  isDirectVideoFile,
+  summarizeQuizNavigator,
+  toEmbedVideoUrl,
+} from './lms';
+import type { Course } from '../types/lms';
+
+test('computeCompletionPercentage calculates single-decimal percentages safely', () => {
+  assert.equal(computeCompletionPercentage(0, 3), 0);
+  assert.equal(computeCompletionPercentage(1, 3), 33.3);
+  assert.equal(computeCompletionPercentage(3, 3), 100);
+  assert.equal(computeCompletionPercentage(5, 3), 100);
+  assert.equal(computeCompletionPercentage(1, 0), 0);
+});
+
+test('formatDurationMinutes formats minutes and hours cleanly', () => {
+  assert.equal(formatDurationMinutes(0), '0m');
+  assert.equal(formatDurationMinutes(35), '35m');
+  assert.equal(formatDurationMinutes(60), '1h');
+  assert.equal(formatDurationMinutes(95), '1h 35m');
+});
+
+test('formatCountdown formats mm:ss countdown timers', () => {
+  assert.equal(formatCountdown(0), '00:00');
+  assert.equal(formatCountdown(65), '01:05');
+  assert.equal(formatCountdown(900), '15:00');
+});
+
+test('toEmbedVideoUrl and isDirectVideoFile normalize YouTube and local upload URLs', () => {
+  assert.equal(
+    toEmbedVideoUrl('https://www.youtube.com/watch?v=oBt53YbR9Kk'),
+    'https://www.youtube.com/embed/oBt53YbR9Kk',
+  );
+  assert.equal(
+    toEmbedVideoUrl('https://youtu.be/XB4MIexjvY0'),
+    'https://www.youtube.com/embed/XB4MIexjvY0',
+  );
+  assert.equal(toEmbedVideoUrl('/api/v1/uploads/lecture.mp4'), '/api/v1/uploads/lecture.mp4');
+  assert.equal(toEmbedVideoUrl('javascript:alert(1)'), null);
+  assert.equal(isDirectVideoFile('/api/v1/uploads/demo.mp4?v=1'), true);
+  assert.equal(isDirectVideoFile('https://www.youtube.com/embed/oBt53YbR9Kk'), false);
+});
+
+test('filterCourses applies search, category, and difficulty predicates', () => {
+  const sample: Course[] = [
+    {
+      id: '1',
+      title: 'Design & Analysis of Algorithms',
+      slug: 'daa',
+      description: 'Asymptotic notation and dynamic programming',
+      category: 'Core Computer Science',
+      difficulty: 'Intermediate',
+      instructor: 'Dr. Priya Nair',
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: '2',
+      title: 'NoSQL Architecture',
+      slug: 'nosql',
+      description: 'MongoDB document modeling',
+      category: 'Database Systems',
+      difficulty: 'Beginner',
+      instructor: 'Meera Kulkarni',
+      is_published: true,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ];
+
+  assert.equal(filterCourses(sample, { search: 'mongodb' }).length, 1);
+  assert.equal(filterCourses(sample, { category: 'Core Computer Science' })[0].id, '1');
+  assert.equal(filterCourses(sample, { difficulty: 'Beginner' })[0].id, '2');
+  assert.equal(filterCourses(sample, { category: 'Database Systems', difficulty: 'Advanced' }).length, 0);
+});
+
+test('classifyTopicMastery maps accuracy thresholds cleanly', () => {
+  assert.equal(classifyTopicMastery(45), 'Needs Revision');
+  assert.equal(classifyTopicMastery(72), 'Developing');
+  assert.equal(classifyTopicMastery(85), 'Strong');
+});
+
+test('clampVideoPlaybackRate strictly caps playback at 1.5x', () => {
+  assert.equal(clampVideoPlaybackRate(1.0), 1.0);
+  assert.equal(clampVideoPlaybackRate(1.5), 1.5);
+  assert.equal(clampVideoPlaybackRate(2.0), 1.5);
+  assert.equal(clampVideoPlaybackRate(0.2), 0.5);
+});
+
+test('computeTopicStepState enforces Video -> Quiz -> Coding Lab progression', () => {
+  const lockedAll = computeTopicStepState({
+    topicId: 't1',
+    hasVideos: true,
+    hasQuizzes: true,
+    hasCodingLabs: true,
+  });
+  assert.equal(lockedAll.quizUnlocked, false);
+  assert.equal(lockedAll.codingUnlocked, false);
+
+  const afterVideo = computeTopicStepState({
+    topicId: 't1',
+    hasVideos: true,
+    hasQuizzes: true,
+    hasCodingLabs: true,
+    videoCompletedIds: ['t1'],
+  });
+  assert.equal(afterVideo.quizUnlocked, true);
+  assert.equal(afterVideo.codingUnlocked, false);
+
+  const afterQuiz = computeTopicStepState({
+    topicId: 't1',
+    hasVideos: true,
+    hasQuizzes: true,
+    hasCodingLabs: true,
+    videoCompletedIds: ['t1'],
+    quizCompletedIds: ['t1'],
+  });
+  assert.equal(afterQuiz.codingUnlocked, true);
+  assert.equal(afterQuiz.overallDone, false);
+});
+
+test('summarizeQuizNavigator tallies attended, not attended, marked for review, and marks', () => {
+  const summary = summarizeQuizNavigator(
+    [
+      { id: 'q1', marks: 2 },
+      { id: 'q2', marks: 3 },
+      { id: 'q3', marks: 5 },
+    ],
+    { q1: 0, q3: 2 },
+    { q2: true, q3: true },
+  );
+  assert.equal(summary.totalQuestions, 3);
+  assert.equal(summary.attendedCount, 2);
+  assert.equal(summary.notAttendedCount, 1);
+  assert.equal(summary.markedForReviewCount, 2);
+  assert.equal(summary.attendedAndReviewedCount, 1);
+  assert.equal(summary.totalMarks, 10);
+});

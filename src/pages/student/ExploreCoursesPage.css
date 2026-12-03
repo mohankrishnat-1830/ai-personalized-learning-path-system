@@ -1,0 +1,15 @@
+.explore-courses__diff-tab {
+  color: var(--text-muted);
+  background-color: transparent;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.explore-courses__diff-tab--active {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.explore-courses__meta-divider {
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+}

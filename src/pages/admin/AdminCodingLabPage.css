@@ -1,0 +1,15 @@
+.admin-coding__list > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.admin-coding__lang-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+}
+
+.admin-coding__lang-btn--active {
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--text-primary);
+}

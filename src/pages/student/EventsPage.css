@@ -1,0 +1,13 @@
+.events-page__card {
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.events-page__card:hover {
+  border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--border-hairline));
+  transform: translateY(-1px);
+}
+
+.events-page__cert-item {
+  border: 1px solid var(--border-hairline);
+}

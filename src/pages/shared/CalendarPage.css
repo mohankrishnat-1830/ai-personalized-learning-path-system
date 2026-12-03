@@ -1,0 +1,85 @@
+/* ==========================================================================
+   Unified Academic & Assessment Calendar Workspace
+   ========================================================================== */
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--border-hairline);
+  border-left: 1px solid var(--border-hairline);
+}
+
+.cal-weekday {
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--surface-canvas);
+  color: var(--text-muted);
+}
+
+.cal-cell {
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  min-height: 98px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cal-cell:hover {
+  background-color: var(--surface-subtle);
+}
+
+.cal-cell--muted {
+  background-color: var(--surface-canvas);
+  opacity: 0.62;
+}
+
+.cal-cell--selected {
+  background-color: var(--surface-elevated);
+  box-shadow: inset 0 0 0 1.5px var(--accent-primary);
+}
+
+.cal-day-num--today {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.cal-item-bar {
+  border-left: 3px solid var(--accent-primary);
+  background-color: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.cal-item-bar--assessment {
+  border-left-color: #f59e0b;
+}
+
+.cal-item-bar--revision {
+  border-left-color: #8b5cf6;
+}
+
+.cal-item-bar--event {
+  border-left-color: #10b981;
+}
+
+.cal-item-bar--group_session {
+  border-left-color: #06b6d4;
+}
+
+.cal-item-bar--completed {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.cal-view-tab {
+  color: var(--text-muted);
+  background-color: transparent;
+}
+
+.cal-view-tab--active {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+}
+
+.cal-modal-backdrop {
+  background-color: rgba(4, 4, 7, 0.74);
+}

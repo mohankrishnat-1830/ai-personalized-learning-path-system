@@ -1,0 +1,18 @@
+.portal-brand {
+  color: var(--text-primary);
+  letter-spacing: -0.025em;
+  transition: opacity 150ms ease;
+}
+
+.portal-brand:hover {
+  opacity: 0.92;
+}
+
+.portal-brand--inverted {
+  color: #f8fafc;
+}
+
+.portal-brand__mark {
+  background: var(--accent-gradient);
+  box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.55);
+}

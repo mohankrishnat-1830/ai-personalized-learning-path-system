@@ -1,0 +1,60 @@
+.auth-layout {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+.auth-layout__header {
+  background-color: var(--surface-card);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.auth-layout__nav-link {
+  color: var(--text-secondary);
+  transition: color 140ms ease;
+}
+
+.auth-layout__nav-link:hover {
+  color: var(--accent-primary);
+}
+
+.auth-layout__switch-btn {
+  background: var(--accent-gradient);
+  color: #ffffff;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.auth-layout__switch-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.auth-layout__showcase {
+  background-color: #090f1d;
+}
+
+.auth-layout__showcase-fallback {
+  background:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(135deg, #090f1d 0%, #172554 54%, #0f4c5c 100%);
+  background-size: 28px 28px, 28px 28px, 100% 100%;
+}
+
+.auth-layout__scrim {
+  background: linear-gradient(
+    to top,
+    rgba(9, 15, 29, 0.96) 0%,
+    rgba(9, 15, 29, 0.62) 48%,
+    rgba(9, 15, 29, 0.28) 100%
+  );
+}
+
+.auth-layout__kicker {
+  color: #5eead4;
+}
+
+.auth-layout__form-stage {
+  background-image:
+    radial-gradient(560px circle at 85% 15%, color-mix(in srgb, var(--accent-cyan) 7%, transparent), transparent 65%),
+    radial-gradient(520px circle at 15% 90%, color-mix(in srgb, var(--accent-primary) 7%, transparent), transparent 65%);
+}

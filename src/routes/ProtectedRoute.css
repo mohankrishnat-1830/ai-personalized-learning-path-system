@@ -1,0 +1,9 @@
+.protected-route__shell {
+  background-color: var(--surface-canvas);
+  color: var(--text-muted);
+}
+
+.protected-route__card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}

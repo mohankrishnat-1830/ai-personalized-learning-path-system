@@ -1,0 +1,46 @@
+.coding-lab__problem-title {
+  color: var(--text-primary);
+}
+
+.coding-lab__problem-title--active {
+  color: var(--accent-primary);
+}
+
+.coding-lab__lang-btn {
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  background-color: transparent;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.coding-lab__lang-btn--active {
+  background: var(--accent-gradient);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.coding-lab__mode-badge {
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.35rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.coding-lab__mode-badge--sql {
+  background-color: color-mix(in srgb, var(--accent-cyan) 18%, var(--surface-card));
+  color: var(--accent-cyan);
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 40%, var(--border-hairline));
+}
+
+.coding-lab__schema-box {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  max-height: 180px;
+}
+
+.coding-lab__sql-terminal {
+  background-color: #0b1220;
+  border: 1px solid #1e293b;
+  color: #e2e8f0;
+}

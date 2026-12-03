@@ -1,0 +1,64 @@
+.auth-card {
+  border-radius: 1rem;
+  padding: 1.75rem;
+}
+
+@media (min-width: 640px) {
+  .auth-card {
+    padding: 2rem;
+  }
+}
+
+.auth-card__eyebrow {
+  color: var(--accent-primary);
+}
+
+.auth-card__subtitle {
+  color: var(--text-muted);
+}
+
+.auth-card__alert-error {
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background-color: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+}
+
+.dark .auth-card__alert-error {
+  border-color: rgba(248, 113, 113, 0.35);
+  background-color: rgba(127, 29, 29, 0.32);
+  color: #fecaca;
+}
+
+.auth-card__link {
+  color: var(--accent-primary);
+}
+
+.auth-card__eye-btn {
+  color: var(--text-muted);
+  transition: color 140ms ease;
+}
+
+.auth-card__eye-btn:hover {
+  color: var(--text-primary);
+}
+
+.auth-card__divider {
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+}
+
+.auth-card__demo-btn {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-canvas);
+  color: var(--text-secondary);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.auth-card__demo-btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-subtle);
+}
+
+.auth-card__demo-email {
+  color: var(--accent-primary);
+}

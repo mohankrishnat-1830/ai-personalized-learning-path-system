@@ -1,0 +1,58 @@
+/* ==========================================================================
+   Live Notification Bell Popover & Incoming Toast Stream
+   ========================================================================== */
+
+.notif-bell__btn {
+  position: relative;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.notif-bell__btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-subtle);
+}
+
+.notif-bell__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background-color: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notif-popover {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 48px -18px rgba(0, 0, 0, 0.65);
+}
+
+.notif-popover__row {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.notif-popover__row:last-child {
+  border-bottom: none;
+}
+
+.notif-popover__row--unread {
+  background-color: var(--surface-elevated);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.notif-toast {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--accent-primary);
+  box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.7);
+}

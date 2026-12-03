@@ -1,0 +1,59 @@
+.admin-proctoring__tabs {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}
+
+.admin-proctoring__tab {
+  background-color: transparent;
+  color: var(--text-secondary);
+}
+
+.admin-proctoring__tab--active {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.admin-proctoring__events {
+  border: 1px solid var(--border-hairline);
+}
+
+.admin-proctoring__events > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.admin-proctoring__risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border-hairline);
+}
+
+.admin-proctoring__risk--normal {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.admin-proctoring__risk--suspicious {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+.admin-proctoring__risk--high {
+  background-color: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}
+
+.admin-proctoring__snapshot {
+  max-width: 140px;
+  max-height: 96px;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-hairline);
+}

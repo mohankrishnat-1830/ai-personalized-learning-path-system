@@ -1,0 +1,12 @@
+.notifications-page__list > * + * {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.notifications-page__row {
+  background-color: transparent;
+  transition: background-color 150ms ease;
+}
+
+.notifications-page__row--unread {
+  background-color: var(--accent-soft);
+}

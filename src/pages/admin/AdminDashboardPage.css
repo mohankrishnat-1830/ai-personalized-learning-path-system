@@ -1,0 +1,49 @@
+.admin-dash__kpi-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-dash__kpi-icon--cobalt {
+  background-color: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+
+.admin-dash__kpi-icon--teal {
+  background-color: rgba(13, 148, 136, 0.12);
+  color: #0d9488;
+}
+
+.admin-dash__kpi-icon--indigo {
+  background-color: rgba(79, 70, 229, 0.12);
+  color: #4f46e5;
+}
+
+.admin-dash__kpi-icon--sky {
+  background-color: rgba(2, 132, 199, 0.12);
+  color: #0284c7;
+}
+
+.dark .admin-dash__kpi-icon--cobalt {
+  background-color: rgba(59, 130, 246, 0.18);
+  color: #60a5fa;
+}
+
+.dark .admin-dash__kpi-icon--teal {
+  background-color: rgba(20, 184, 166, 0.18);
+  color: #2dd4bf;
+}
+
+.dark .admin-dash__kpi-icon--indigo {
+  background-color: rgba(129, 140, 248, 0.18);
+  color: #a5b4fc;
+}
+
+.dark .admin-dash__kpi-icon--sky {
+  background-color: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+}

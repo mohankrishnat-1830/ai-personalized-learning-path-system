@@ -1,0 +1,65 @@
+/* ==========================================================================
+   Structured Study Groups — Cohort Channels, Resources & Sessions
+   ========================================================================== */
+
+.study-groups__cohort-btn {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-card);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.study-groups__cohort-btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-subtle);
+}
+
+.study-groups__cohort-btn--selected {
+  border-color: var(--accent-primary);
+  background-color: var(--surface-elevated);
+}
+
+.study-groups__join-btn {
+  border: 1px solid var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.study-groups__join-btn--joined {
+  border-color: var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+.study-groups__channel-tab {
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.study-groups__channel-tab--active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-primary);
+}
+
+.study-groups__messages {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--surface-canvas);
+}
+
+.study-groups__code-block {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+}
+
+.study-groups__online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #10b981;
+}
+
+.study-groups__offline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: var(--border-strong);
+}

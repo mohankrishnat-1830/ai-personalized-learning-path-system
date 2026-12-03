@@ -1,0 +1,40 @@
+.student-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #ffffff;
+  background-color: #1d4ed8;
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.student-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.student-avatar--sm {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.5rem;
+  font-size: 0.72rem;
+}
+
+.student-avatar--md {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.student-avatar--lg {
+  width: 4rem;
+  height: 4rem;
+  border-radius: 0.85rem;
+  font-size: 1.25rem;
+}

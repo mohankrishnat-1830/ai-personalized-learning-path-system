@@ -1,0 +1,13 @@
+.public-portfolio {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+.public-portfolio__header {
+  background-color: var(--surface-card);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.public-portfolio__subcard {
+  border: 1px solid var(--border-hairline);
+}

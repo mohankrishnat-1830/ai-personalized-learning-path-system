@@ -1,0 +1,32 @@
+.admin-security__tabs {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}
+
+.admin-security__tab {
+  background-color: transparent;
+  color: var(--text-secondary);
+}
+
+.admin-security__tab--active {
+  background: var(--accent-gradient);
+  color: #ffffff;
+}
+
+.admin-security__pagination {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.admin-security__rbac-header {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.admin-security__perm-drawer {
+  background: var(--surface-elevated);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.admin-security__perm-item {
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-card);
+}

@@ -1,0 +1,11 @@
+.my-learning__progress-track {
+  background-color: var(--surface-subtle);
+}
+
+.my-learning__progress-fill {
+  background: var(--accent-gradient);
+}
+
+.my-learning__card-footer {
+  border-top: 1px solid var(--border-hairline);
+}
