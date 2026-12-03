@@ -45,7 +45,7 @@ CognifyPath is an enterprise-grade, AI-powered Learning Management System (LMS) 
                    | PyMongo 4.10.1              | Joblib + Google GenAI SDK
                    v  127.0.0.1:27017            v
 +----------------------------------+  +---------------------------------------+
-|  MongoDB (`ai_personalized_learning`) | ML & AI Engines                     |
+|  MongoDB (`ai_based_learning_path_system`) | ML & AI Engines                     |
 |  39 Indexed Collections          |  | - `/ml_models/readiness_model.joblib` |
 |  (Users, Sessions, LMS, ML,      |  | - Scikit-learn 1.9.1 Pipelines        |
 |   Proctoring, Mail, Calendar)    |  | - `google-genai` 3.3.0 Server Client  |
@@ -147,7 +147,7 @@ CognifyPath is an enterprise-grade, AI-powered Learning Management System (LMS) 
 
 ## 6. MongoDB Data Architecture
 
-Database: `ai_personalized_learning` (`backend/app/extensions.py` enforces unique, compound, sparse, and TTL indexes automatically on boot).
+Database: `ai_based_learning_path_system` (`backend/app/extensions.py` enforces unique, compound, sparse, and TTL indexes automatically on boot).
 
 ### Core Domain Collections
 - **Identity & Security:** `users`, `user_sessions` (TTL), `password_resets` (TTL), `audit_logs`, `system_settings`

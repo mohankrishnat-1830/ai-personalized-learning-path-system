@@ -335,7 +335,7 @@ async function ensureSeededIfEmpty(pythonBin: string): Promise<void> {
           'import os',
           'from pymongo import MongoClient',
           'uri = os.getenv("MONGO_URI", "mongodb://127.0.0.1:27017")',
-          'db_name = os.getenv("MONGO_DB_NAME", "ai_personalized_learning")',
+          'db_name = os.getenv("MONGO_DB_NAME", "ai_based_learning_path_system")',
           'client = MongoClient(uri, serverSelectionTimeoutMS=3000)',
           'print(client[db_name].users.count_documents({}))',
         ].join('; '),

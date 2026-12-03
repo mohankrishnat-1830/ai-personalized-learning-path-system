@@ -16,7 +16,7 @@ services:
       - key: MONGO_URI
         sync: false
       - key: MONGO_DB_NAME
-        value: ai_personalized_learning
+        value: ai_based_learning_path_system
       - key: GEMINI_API_KEY
         sync: false
       - key: COOKIE_SECURE

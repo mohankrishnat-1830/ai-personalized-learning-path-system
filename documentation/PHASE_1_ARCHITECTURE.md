@@ -9,7 +9,7 @@ Student Web / Admin Web (React 19 + TypeScript + Vite)
 Python Flask REST API (/api/v1)
         |  PyMongo Driver + Connection Pool
         v
-MongoDB Database (ai_personalized_learning)
+MongoDB Database (ai_based_learning_path_system)
 ```
 
 ## Authentication & RBAC Flow

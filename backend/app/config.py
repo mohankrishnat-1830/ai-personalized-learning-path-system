@@ -15,7 +15,7 @@ class Config:
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or _EPHEMERAL_JWT_SECRET
     JWT_EXPIRES_MINUTES = int(os.getenv("JWT_EXPIRES_MINUTES", "1440"))
     MONGO_URI = os.getenv("MONGO_URI", "mongodb://127.0.0.1:27017")
-    MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "ai_personalized_learning")
+    MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "ai_based_learning_path_system")
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
     COOKIE_SECURE = (
