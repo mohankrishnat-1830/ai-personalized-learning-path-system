@@ -5,7 +5,7 @@ from app.extensions import get_db
 from app.middleware.auth_middleware import jwt_required
 from app.middleware.role_middleware import roles_required
 from app.models.course_model import serialize_course
-from app.models.user_model import serialize_doc
+from app.models.user_model import record_audit_log, serialize_doc, utc_now
 from app.services.auth_service import ServiceError
 from app.services.course_service import (
     enroll_student_in_course,
@@ -13,7 +13,7 @@ from app.services.course_service import (
     issue_course_certificate,
 )
 from app.utils.response import error_response, success_response
-from app.utils.validators import parse_pagination
+from app.utils.validators import parse_object_id, parse_pagination
 
 course_bp = Blueprint("courses", __name__, url_prefix="/courses")
 
@@ -29,6 +29,15 @@ def _difficulty_rank(raw_diff: str | None) -> int:
     return 4
 
 
+def _difficulty_tier(raw_diff: str | None) -> str:
+    rank = _difficulty_rank(raw_diff)
+    if rank == 1:
+        return "easy"
+    if rank == 3:
+        return "advanced"
+    return "medium"
+
+
 def _default_banner_for_difficulty(raw_diff: str | None) -> str:
     rank = _difficulty_rank(raw_diff)
     if rank == 1:
@@ -42,7 +51,7 @@ def _default_banner_for_difficulty(raw_diff: str | None) -> str:
 @jwt_required
 def list_courses():
     db = get_db()
-    page, limit, skip = parse_pagination(request.args, default_limit=24, max_limit=60)
+    page, limit, skip = parse_pagination(request.args, default_limit=60, max_limit=120)
     search = request.args.get("search", "").strip()
     category = request.args.get("category", "").strip()
     difficulty = request.args.get("difficulty", "").strip()
@@ -58,7 +67,7 @@ def list_courses():
         if d_low in ("easy", "beginner"):
             query["difficulty"] = {"$in": ["Easy", "Beginner", "easy", "beginner"]}
         elif d_low in ("moderate", "intermediate", "medium"):
-            query["difficulty"] = {"$in": ["Moderate", "Intermediate", "Medium", "moderate", "intermediate"]}
+            query["difficulty"] = {"$in": ["Moderate", "Intermediate", "Medium", "moderate", "intermediate", "medium"]}
         elif d_low in ("advanced", "hard"):
             query["difficulty"] = {"$in": ["Advanced", "Hard", "advanced", "hard"]}
         else:
@@ -67,14 +76,16 @@ def list_courses():
         query["$or"] = [
             {"title": {"$regex": search, "$options": "i"}},
             {"description": {"$regex": search, "$options": "i"}},
+            {"short_description": {"$regex": search, "$options": "i"}},
             {"instructor": {"$regex": search, "$options": "i"}},
+            {"skills": {"$regex": search, "$options": "i"}},
         ]
 
     all_matching = list(db.courses.find(query))
     all_matching.sort(
         key=lambda c: (
-            (c.get("category") or "zzz").lower(),
             _difficulty_rank(c.get("difficulty")),
+            int(c.get("display_order") if c.get("display_order") is not None else 9999),
             (c.get("title") or "").lower(),
         )
     )
@@ -91,13 +102,32 @@ def list_courses():
     for doc in docs:
         course = serialize_course(doc)
         cid = course["id"]
-        course["modules_count"] = max(1, db.modules.count_documents({"course_id": doc["_id"]}))
-        course["topics_count"] = db.topics.count_documents({"course_id": doc["_id"]})
-        course["quizzes_count"] = db.quizzes.count_documents({"course_id": doc["_id"]})
-        course["coding_labs_count"] = db.coding_problems.count_documents({"course_id": doc["_id"]})
+        coid = doc["_id"]
+        real_modules = db.modules.count_documents({"course_id": coid})
+        real_topics = db.topics.count_documents({"course_id": coid})
+        course["modules_count"] = real_modules if real_modules > 0 else (1 if real_topics > 0 else 0)
+        course["topics_count"] = real_topics
+        course["quizzes_count"] = db.quizzes.count_documents({"course_id": coid})
+        course["coding_labs_count"] = db.coding_problems.count_documents({"course_id": coid})
+        course["enrolled_count"] = db.enrollments.count_documents({"course_id": coid})
+
+        reviews = list(db.course_reviews.find({"course_id": coid}, {"rating": 1}))
+        course["rating_count"] = len(reviews)
+        course["rating"] = round(sum(float(r.get("rating", 0)) for r in reviews) / len(reviews), 1) if reviews else None
+
         course.setdefault("skills", [])
+        course.setdefault("learning_objectives", [])
+        course.setdefault("prerequisites", [])
         course.setdefault("duration_hours", max(4, course["topics_count"] * 2))
-        course.setdefault("cover_image_url", "")
+        banner_ref = course.get("banner_url") or course.get("cover_image_url") or ""
+        course["banner_url"] = banner_ref
+        course["cover_image_url"] = banner_ref
+        course.setdefault("thumbnail_url", banner_ref)
+        course.setdefault("display_order", 1)
+        course["status"] = course.get("status") or ("published" if course.get("is_published", True) else "draft")
+        course["difficulty_tier"] = _difficulty_tier(course.get("difficulty"))
+        if not course.get("short_description"):
+            course["short_description"] = (course.get("description") or "")[:180]
         if not course.get("banner_theme"):
             course["banner_theme"] = _default_banner_for_difficulty(course.get("difficulty"))
         enr = enrollments_map.get(cid)
@@ -106,7 +136,14 @@ def list_courses():
         items.append(course)
 
     return success_response(
-        data={"courses": items},
+        data={
+            "courses": items,
+            "sections": {
+                "easy": [c for c in items if c["difficulty_tier"] == "easy"],
+                "medium": [c for c in items if c["difficulty_tier"] == "medium"],
+                "advanced": [c for c in items if c["difficulty_tier"] == "advanced"],
+            },
+        },
         meta={
             "page": page,
             "limit": limit,
@@ -176,5 +213,62 @@ def claim_course_certificate(course_id: str):
     return success_response(
         data={"certificate": cert},
         message="Verified course completion certificate issued.",
+        status=201,
+    )
+
+
+@course_bp.post("/<course_id>/feedback")
+@jwt_required
+@roles_required("student")
+def submit_course_feedback(course_id: str):
+    coid = parse_object_id(course_id)
+    if coid is None:
+        return error_response("Invalid course ID.", status=400, code="INVALID_ID")
+    db = get_db()
+    course_doc = db.courses.find_one({"_id": coid})
+    if not course_doc:
+        return error_response("Course not found.", status=404, code="NOT_FOUND")
+    user_oid = ObjectId(g.current_user["id"])
+    if not db.enrollments.find_one({"user_id": user_oid, "course_id": coid}):
+        return error_response("Enroll in this course before submitting a rating.", status=403, code="NOT_ENROLLED")
+
+    body = request.get_json(silent=True) or {}
+    try:
+        rating_val = int(body.get("rating", 0))
+    except Exception:
+        rating_val = 0
+    if rating_val < 1 or rating_val > 5:
+        return error_response("Rating must be an integer between 1 and 5.", status=400, code="VALIDATION_ERROR")
+    comment = str(body.get("comment", "")).strip()[:600]
+    now = utc_now()
+    db.course_reviews.update_one(
+        {"course_id": coid, "user_id": user_oid},
+        {
+            "$set": {
+                "rating": rating_val,
+                "comment": comment,
+                "student_name": g.current_user.get("full_name", "Student"),
+                "updated_at": now,
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+    reviews = list(db.course_reviews.find({"course_id": coid}, {"rating": 1}))
+    avg_rating = round(sum(float(r.get("rating", 0)) for r in reviews) / len(reviews), 1) if reviews else None
+    record_audit_log(
+        db,
+        action="course.feedback_submitted",
+        actor_id=g.current_user["id"],
+        actor_email=g.current_user["email"],
+        actor_role="student",
+        target_type="course",
+        target_id=course_id,
+        details={"rating": rating_val},
+        ip_address=request.remote_addr,
+    )
+    return success_response(
+        data={"rating": avg_rating, "rating_count": len(reviews), "my_rating": rating_val},
+        message="Course feedback saved.",
         status=201,
     )

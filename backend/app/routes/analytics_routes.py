@@ -152,17 +152,48 @@ def get_admin_analytics():
     completed_enrollments = db.enrollments.count_documents({"status": "completed"})
 
     course_breakdown = []
-    for c in db.courses.find({}).limit(20):
-        enr_count = db.enrollments.count_documents({"course_id": c["_id"]})
-        comp_count = db.enrollments.count_documents({"course_id": c["_id"], "status": "completed"})
+    easy_courses_cnt = 0
+    medium_courses_cnt = 0
+    advanced_courses_cnt = 0
+    published_courses_cnt = 0
+    draft_courses_cnt = 0
+    all_courses = list(db.courses.find({}).limit(200))
+    for c in all_courses:
+        coid = c["_id"]
+        diff_low = (c.get("difficulty") or "").strip().lower()
+        if diff_low in ("easy", "beginner"):
+            easy_courses_cnt += 1
+        elif diff_low in ("advanced", "hard"):
+            advanced_courses_cnt += 1
+        else:
+            medium_courses_cnt += 1
+        is_pub = bool(c.get("is_published", True))
+        if is_pub:
+            published_courses_cnt += 1
+        else:
+            draft_courses_cnt += 1
+
+        enr_count = db.enrollments.count_documents({"course_id": coid})
+        comp_count = db.enrollments.count_documents({"course_id": coid, "status": "completed"})
+        c_quiz_docs = list(db.quiz_results.find({"course_id": coid, "invalidated": {"$ne": True}}, {"accuracy": 1}))
+        c_avg_quiz = round(sum(float(q.get("accuracy", 0)) for q in c_quiz_docs) / len(c_quiz_docs), 1) if c_quiz_docs else 0.0
+        c_code_total = db.coding_submissions.count_documents({"course_id": coid, "invalidated": {"$ne": True}})
+        c_code_pass = db.coding_submissions.count_documents({"course_id": coid, "passed_all": True, "invalidated": {"$ne": True}})
+        c_code_rate = round((c_code_pass / c_code_total) * 100, 1) if c_code_total else 0.0
         course_breakdown.append(
             {
-                "course_id": str(c["_id"]),
+                "course_id": str(coid),
                 "title": c.get("title", "Course"),
                 "category": c.get("category", "General"),
                 "difficulty": c.get("difficulty", "Intermediate"),
+                "status": "published" if is_pub else "draft",
+                "modules_count": db.modules.count_documents({"course_id": coid}),
+                "topics_count": db.topics.count_documents({"course_id": coid}),
                 "enrollments": enr_count,
                 "completed": comp_count,
+                "completion_rate": round((comp_count / enr_count) * 100, 1) if enr_count else 0.0,
+                "avg_quiz_accuracy": c_avg_quiz,
+                "coding_pass_rate": c_code_rate,
             }
         )
 
@@ -310,6 +341,71 @@ def get_admin_analytics():
         },
     ]
 
+    # Real module & topic performance aggregations
+    module_performance = []
+    for m in db.modules.find({}).limit(40):
+        mid = m["_id"]
+        coid = m.get("course_id")
+        m_topics = list(db.topics.find({"module_id": mid}, {"_id": 1}))
+        m_tids = [t["_id"] for t in m_topics]
+        m_quiz_res = list(db.quiz_results.find({"module_id": mid, "invalidated": {"$ne": True}}, {"accuracy": 1}))
+        if not m_quiz_res and m_tids:
+            m_quiz_res = list(db.quiz_results.find({"topic_id": {"$in": m_tids}, "invalidated": {"$ne": True}}, {"accuracy": 1}))
+        m_avg_quiz = round(sum(float(q.get("accuracy", 0)) for q in m_quiz_res) / len(m_quiz_res), 1) if m_quiz_res else 0.0
+        enr_in_course = db.enrollments.count_documents({"course_id": coid}) if coid else 0
+        completed_all_mod = 0
+        if coid and m_tids:
+            for p in db.progress.find({"course_id": coid}, {"completed_topic_ids": 1}):
+                done_set = set(p.get("completed_topic_ids", []))
+                if all(tid in done_set for tid in m_tids):
+                    completed_all_mod += 1
+        c_doc = db.courses.find_one({"_id": coid}, {"title": 1}) if coid else None
+        module_performance.append(
+            {
+                "module_id": str(mid),
+                "title": m.get("title", "Module"),
+                "course_title": (c_doc or {}).get("title", "Course"),
+                "topics_count": len(m_tids),
+                "avg_quiz_accuracy": m_avg_quiz,
+                "attempts": len(m_quiz_res),
+                "completion_rate": round((completed_all_mod / enr_in_course) * 100, 1) if enr_in_course else 0.0,
+            }
+        )
+
+    topic_perf_agg = list(
+        db.topic_performance.aggregate(
+            [
+                {
+                    "$group": {
+                        "_id": "$topic_id",
+                        "topic_title": {"$first": "$topic_title"},
+                        "avg_accuracy": {"$avg": "$accuracy"},
+                        "total_attempts": {"$sum": "$attempts"},
+                        "learners": {"$sum": 1},
+                    }
+                },
+                {"$sort": {"total_attempts": -1}},
+                {"$limit": 20},
+            ]
+        )
+    )
+    topic_performance_breakdown = [
+        {
+            "topic_id": str(r["_id"]),
+            "topic_title": r.get("topic_title") or "Topic",
+            "avg_accuracy": round(float(r.get("avg_accuracy", 0) or 0), 1),
+            "attempts": int(r.get("total_attempts", 0) or 0),
+            "learners": int(r.get("learners", 0) or 0),
+        }
+        for r in topic_perf_agg
+    ]
+
+    interview_total = db.interview_sessions.count_documents({})
+    interview_completed = db.interview_sessions.count_documents({"status": "completed"})
+    iv_docs = list(db.interview_sessions.find({"average_score": {"$ne": None}}, {"average_score": 1}).limit(200))
+    avg_iv_score = round(sum(float(i.get("average_score", 0)) for i in iv_docs) / len(iv_docs), 1) if iv_docs else 0.0
+    certs_issued = db.certificates.count_documents({})
+
     return success_response_payload(
         {
             "kpis": {
@@ -321,6 +417,31 @@ def get_admin_analytics():
                 "avg_mock_accuracy": avg_mock_accuracy,
                 "coding_submissions": coding_total,
                 "coding_pass_rate": coding_pass_rate,
+            },
+            "course_summary": {
+                "total_courses": len(all_courses),
+                "published_courses": published_courses_cnt,
+                "draft_courses": draft_courses_cnt,
+                "by_difficulty": {
+                    "easy": easy_courses_cnt,
+                    "medium": medium_courses_cnt,
+                    "advanced": advanced_courses_cnt,
+                },
+                "total_enrollments": total_enrollments,
+                "completed_enrollments": completed_enrollments,
+                "completion_rate": completion_rate,
+            },
+            "module_performance": module_performance,
+            "topic_performance_breakdown": topic_performance_breakdown,
+            "final_assessment_performance": {
+                "mock_quiz_attempts": len(mock_docs),
+                "mock_quiz_avg_accuracy": avg_mock_accuracy,
+                "coding_attempts": coding_total,
+                "coding_pass_rate": coding_pass_rate,
+                "interview_sessions": interview_total,
+                "interview_completed": interview_completed,
+                "interview_avg_score": avg_iv_score,
+                "certificates_issued": certs_issued,
             },
             "course_breakdown": course_breakdown,
             "institutional_weak_topics": institutional_weak_topics,

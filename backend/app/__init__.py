@@ -90,7 +90,7 @@ def create_app(config_object=Config) -> Flask:
             return {"success": False, "error": {"code": "FORBIDDEN", "message": "Invalid upload path."}}, 403
         ext = os.path.splitext(resolved)[1].lower()
         inline_safe = ext in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".pdf"}
-        rel_path = os.path.relpath(resolved, uploads_dir)
+        rel_path = os.path.relpath(resolved, uploads_dir).replace(os.sep, "/")
         return send_from_directory(uploads_dir, rel_path, as_attachment=not inline_safe)
 
     app.register_blueprint(api_v1)

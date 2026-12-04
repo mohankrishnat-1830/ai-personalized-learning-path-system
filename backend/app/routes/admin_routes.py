@@ -628,13 +628,295 @@ def get_audit_logs():
     )
 
 
+def _difficulty_rank(raw_diff: str | None) -> int:
+    val = (raw_diff or "").strip().lower()
+    if val in ("easy", "beginner"):
+        return 1
+    if val in ("moderate", "intermediate", "medium"):
+        return 2
+    if val in ("advanced", "hard"):
+        return 3
+    return 4
+
+
+def _normalize_difficulty_tier(raw_diff: str | None) -> str:
+    rank = _difficulty_rank(raw_diff)
+    if rank == 1:
+        return "easy"
+    if rank == 3:
+        return "advanced"
+    return "medium"
+
+
+def _clean_string_list(raw_val, max_items: int = 12, max_len: int = 200) -> list[str]:
+    if isinstance(raw_val, str):
+        lines = [line.strip()[:max_len] for line in raw_val.replace("\r", "").split("\n") if line.strip()]
+        if len(lines) == 1 and "," in lines[0]:
+            lines = [s.strip()[:max_len] for s in lines[0].split(",") if s.strip()]
+        return lines[:max_items]
+    if isinstance(raw_val, list):
+        return [str(s).strip()[:max_len] for s in raw_val if str(s).strip()][:max_items]
+    return []
+
+
+def _sanitize_final_assessment_config(raw_cfg) -> dict:
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+    mq = cfg.get("mock_quiz") if isinstance(cfg.get("mock_quiz"), dict) else {}
+    mc = cfg.get("mock_coding") if isinstance(cfg.get("mock_coding"), dict) else {}
+    ai_iv = cfg.get("ai_interview") if isinstance(cfg.get("ai_interview"), dict) else {}
+    return {
+        "mock_quiz": {
+            "enabled": bool(mq.get("enabled", True)),
+            "question_count": max(3, min(50, int(mq.get("question_count", 10) or 10))),
+            "passing_score": max(30, min(100, int(mq.get("passing_score", 60) or 60))),
+            "time_limit_minutes": max(5, min(180, int(mq.get("time_limit_minutes", 20) or 20))),
+            "difficulty_distribution": mq.get("difficulty_distribution") or {"easy": 30, "medium": 50, "advanced": 20},
+            "topic_distribution": str(mq.get("topic_distribution", "balanced")).strip()[:40],
+        },
+        "mock_coding": {
+            "enabled": bool(mc.get("enabled", True)),
+            "problem_count": max(1, min(10, int(mc.get("problem_count", 1) or 1))),
+            "passing_score": max(30, min(100, int(mc.get("passing_score", 60) or 60))),
+            "problem_ids": [str(x).strip() for x in (mc.get("problem_ids") or []) if str(x).strip()][:10],
+        },
+        "ai_interview": {
+            "enabled": bool(ai_iv.get("enabled", True)),
+            "question_count": max(2, min(8, int(ai_iv.get("question_count", 3) or 3))),
+            "passing_score": max(30, min(100, int(ai_iv.get("passing_score", 60) or 60))),
+        },
+        "certificate_enabled": bool(cfg.get("certificate_enabled", True)),
+    }
+
+
+def _sanitize_checkpoint_config(raw_cfg) -> dict:
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+    mode = str(cfg.get("mode", "none")).strip().lower()
+    if mode not in ("none", "quiz", "coding_lab", "both"):
+        mode = "none"
+    return {
+        "mode": mode,
+        "mandatory": bool(cfg.get("mandatory", True)) if mode != "none" else False,
+        "passing_score": max(30, min(100, int(cfg.get("passing_score", 60) or 60))),
+        "quiz_id": str(cfg.get("quiz_id", "")).strip()[:64] or None,
+        "coding_problem_ids": [str(x).strip() for x in (cfg.get("coding_problem_ids") or []) if str(x).strip()][:10],
+    }
+
+
+def _sanitize_topic_activities(raw_activities) -> list[dict]:
+    from uuid import uuid4
+
+    if not isinstance(raw_activities, list):
+        return []
+    allowed_types = {"reading", "video", "pdf", "quiz", "coding_lab", "practice", "resource"}
+    cleaned = []
+    for idx, act in enumerate(raw_activities[:40], start=1):
+        if not isinstance(act, dict):
+            continue
+        a_type = str(act.get("type", "reading")).strip().lower()
+        if a_type not in allowed_types:
+            a_type = "reading"
+        title = str(act.get("title", "")).strip()[:140]
+        if not title:
+            title = f"Activity {idx}"
+        aid = str(act.get("id") or f"act_{uuid4().hex[:10]}").strip()[:64]
+        cleaned.append(
+            {
+                "id": aid,
+                "type": a_type,
+                "title": title,
+                "order": max(1, int(act.get("order") or idx)),
+                "mandatory": bool(act.get("mandatory", True)),
+                "content": str(act.get("content", "")).strip()[:8000],
+                "instructions": str(act.get("instructions", "")).strip()[:1500],
+                "url": str(act.get("url", "")).strip()[:500],
+                "duration_minutes": max(1, min(300, int(act.get("duration_minutes", 15) or 15))),
+                "concept_tag": str(act.get("concept_tag", "")).strip()[:120],
+                "recommended_timestamp": str(act.get("recommended_timestamp", "")).strip()[:40],
+                "quiz_id": str(act.get("quiz_id", "")).strip()[:64] or None,
+                "coding_problem_id": str(act.get("coding_problem_id", "")).strip()[:64] or None,
+                "resource_id": str(act.get("resource_id", "")).strip()[:64] or None,
+                "passing_score": max(0, min(100, int(act.get("passing_score", 60) or 60))),
+                "max_retries": max(0, min(50, int(act.get("max_retries", 3) if act.get("max_retries") is not None else 3))),
+            }
+        )
+    cleaned.sort(key=lambda x: x["order"])
+    for idx, item in enumerate(cleaned, start=1):
+        item["order"] = idx
+    return cleaned
+
+
+def _save_course_image_upload(file_storage, subdir: str = "banners") -> tuple[str | None, tuple[str, int, str] | None]:
+    import os
+    from uuid import uuid4
+    from werkzeug.utils import secure_filename
+
+    if not file_storage or not getattr(file_storage, "filename", ""):
+        return None, ("Image file is required.", 400, "VALIDATION_ERROR")
+
+    safe_name = secure_filename(file_storage.filename)
+    ext = os.path.splitext(safe_name)[1].lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        return None, ("Only PNG, JPG, JPEG, and WEBP banner/thumbnail images are allowed.", 400, "INVALID_FILE_TYPE")
+
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        return None, ("Uploaded image file is empty.", 400, "VALIDATION_ERROR")
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        return None, ("Image size must not exceed 5 MB.", 400, "FILE_TOO_LARGE")
+
+    # Validate magic header bytes to prevent spoofed extensions
+    is_png = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    is_jpg = raw_bytes.startswith(b"\xff\xd8\xff")
+    is_webp = raw_bytes.startswith(b"RIFF") and raw_bytes[8:12] == b"WEBP"
+    if not (is_png or is_jpg or is_webp):
+        return None, ("File content does not match a valid PNG/JPEG/WEBP image.", 400, "INVALID_IMAGE_BYTES")
+
+    uploads_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "uploads", subdir))
+    os.makedirs(uploads_dir, exist_ok=True)
+    unique_name = f"{uuid4().hex[:12]}_{safe_name}"
+    target_path = os.path.join(uploads_dir, unique_name)
+    with open(target_path, "wb") as fp:
+        fp.write(raw_bytes)
+    return f"/api/v1/uploads/{subdir}/{unique_name}", None
+
+
+def _serialize_admin_course(db, doc: dict) -> dict:
+    item = serialize_doc(doc)
+    coid = doc["_id"]
+    item["modules_count"] = db.modules.count_documents({"course_id": coid})
+    item["topics_count"] = db.topics.count_documents({"course_id": coid})
+    item["quizzes_count"] = db.quizzes.count_documents({"course_id": coid})
+    item["coding_labs_count"] = db.coding_problems.count_documents({"course_id": coid})
+    item["enrolled_count"] = db.enrollments.count_documents({"course_id": coid})
+    reviews = list(db.course_reviews.find({"course_id": coid}, {"rating": 1}))
+    item["rating_count"] = len(reviews)
+    item["rating"] = round(sum(float(r.get("rating", 0)) for r in reviews) / len(reviews), 1) if reviews else None
+    banner_ref = item.get("banner_url") or item.get("cover_image_url") or ""
+    item["banner_url"] = banner_ref
+    item["cover_image_url"] = banner_ref
+    item.setdefault("thumbnail_url", banner_ref)
+    item.setdefault("display_order", 1)
+    is_pub = bool(item.get("is_published", True))
+    item["is_published"] = is_pub
+    item["status"] = item.get("status") or ("published" if is_pub else "draft")
+    item["difficulty_tier"] = _normalize_difficulty_tier(item.get("difficulty"))
+    item.setdefault("short_description", item.get("description", "")[:180])
+    item.setdefault("learning_objectives", [])
+    item.setdefault("prerequisites", [])
+    item.setdefault("final_assessment_config", _sanitize_final_assessment_config(item.get("final_assessment_config")))
+    return item
+
+
 @admin_bp.get("/courses")
 @jwt_required
 @any_permission_required("courses.manage", "curriculum.manage", "topics.manage", "quizzes.manage", "coding_lab.manage")
 def admin_list_courses():
     db = get_db()
-    courses = [serialize_doc(doc) for doc in db.courses.find({}).sort("created_at", DESCENDING).limit(50)]
+    raw_courses = list(db.courses.find({}).limit(200))
+    raw_courses.sort(
+        key=lambda c: (
+            _difficulty_rank(c.get("difficulty")),
+            int(c.get("display_order") if c.get("display_order") is not None else 9999),
+            (c.get("title") or "").lower(),
+        )
+    )
+    courses = [_serialize_admin_course(db, doc) for doc in raw_courses]
     return success_response(data={"courses": courses}, message="Courses loaded.")
+
+
+@admin_bp.post("/courses/upload-media")
+@jwt_required
+@any_permission_required("courses.manage", "curriculum.manage")
+def admin_upload_course_media():
+    kind = str(request.form.get("kind", "banner")).strip().lower()
+    if kind not in ("banner", "thumbnail"):
+        kind = "banner"
+    uploaded = request.files.get("file")
+    url, err = _save_course_image_upload(uploaded, subdir="banners")
+    if err:
+        return error_response(err[0], status=err[1], code=err[2])
+    return success_response(data={"url": url, "kind": kind}, message=f"Course {kind} image uploaded.", status=201)
+
+
+@admin_bp.post("/courses/<course_id>/banner")
+@jwt_required
+@any_permission_required("courses.manage", "curriculum.manage")
+def admin_upload_course_banner(course_id: str):
+    coid = parse_object_id(course_id)
+    if coid is None:
+        return error_response("Invalid course ID.", status=400, code="INVALID_ID")
+    db = get_db()
+    existing = db.courses.find_one({"_id": coid})
+    if not existing:
+        return error_response("Course not found.", status=404, code="NOT_FOUND")
+    if not _can_manage_entity(existing, g.current_user):
+        return error_response("Only the assigned course manager or Administrator can upload banners.", status=403, code="OWNERSHIP_FORBIDDEN")
+
+    kind = str(request.form.get("kind", "banner")).strip().lower()
+    if kind not in ("banner", "thumbnail"):
+        kind = "banner"
+    uploaded = request.files.get("file")
+    url, err = _save_course_image_upload(uploaded, subdir="banners")
+    if err:
+        return error_response(err[0], status=err[1], code=err[2])
+
+    now = utc_now()
+    updates: dict = {"updated_at": now}
+    if kind == "thumbnail":
+        updates["thumbnail_url"] = url
+    else:
+        updates["banner_url"] = url
+        updates["cover_image_url"] = url
+        if not existing.get("thumbnail_url"):
+            updates["thumbnail_url"] = url
+    db.courses.update_one({"_id": coid}, {"$set": updates})
+    updated = db.courses.find_one({"_id": coid})
+    record_audit_log(
+        db,
+        action="admin.course_banner_uploaded",
+        actor_id=g.current_user["id"],
+        actor_email=g.current_user["email"],
+        actor_role=g.current_user["role"],
+        target_type="course",
+        target_id=course_id,
+        details={"kind": kind, "url": url},
+        ip_address=request.remote_addr,
+    )
+    return success_response(
+        data={"url": url, "kind": kind, "course": _serialize_admin_course(db, updated)},
+        message=f"Course {kind} uploaded and saved.",
+        status=201,
+    )
+
+
+@admin_bp.patch("/courses/reorder")
+@jwt_required
+@any_permission_required("courses.manage", "curriculum.manage")
+def admin_reorder_courses():
+    body = request.get_json(silent=True) or {}
+    db = get_db()
+    now = utc_now()
+    orders = body.get("orders")
+    course_ids = body.get("course_ids")
+    updated_count = 0
+    if isinstance(orders, list) and orders:
+        for entry in orders:
+            if not isinstance(entry, dict):
+                continue
+            coid = parse_object_id(str(entry.get("course_id", "")))
+            if coid:
+                order_val = max(1, int(entry.get("display_order") or 1))
+                db.courses.update_one({"_id": coid}, {"$set": {"display_order": order_val, "updated_at": now}})
+                updated_count += 1
+    elif isinstance(course_ids, list) and course_ids:
+        for idx, cid in enumerate(course_ids, start=1):
+            coid = parse_object_id(str(cid))
+            if coid:
+                db.courses.update_one({"_id": coid}, {"$set": {"display_order": idx, "updated_at": now}})
+                updated_count += 1
+    else:
+        return error_response("course_ids or orders list is required.", status=400, code="VALIDATION_ERROR")
+    return success_response(data={"reordered": True, "updated_count": updated_count}, message="Course display order updated.")
 
 
 @admin_bp.post("/courses")
@@ -648,15 +930,11 @@ def admin_create_course():
 
     db = get_db()
     now = utc_now()
-    slug = title.lower().replace(" ", "-")[:60] + f"-{int(now.timestamp())}"
+    slug = str(body.get("slug") or "").strip() or (title.lower().replace(" ", "-")[:60] + f"-{int(now.timestamp())}")
     mgr_id, mgr_name, mgr_email = _resolve_manager(db, body.get("managed_by"), g.current_user)
-    skills_raw = body.get("skills", [])
-    if isinstance(skills_raw, str):
-        skills = [s.strip()[:40] for s in skills_raw.split(",") if s.strip()][:15]
-    elif isinstance(skills_raw, list):
-        skills = [str(s).strip()[:40] for s in skills_raw if str(s).strip()][:15]
-    else:
-        skills = []
+    skills = _clean_string_list(body.get("skills", []), max_items=15, max_len=40)
+    learning_objectives = _clean_string_list(body.get("learning_objectives", []), max_items=12, max_len=240)
+    prerequisites = _clean_string_list(body.get("prerequisites", []), max_items=10, max_len=200)
 
     difficulty = str(body.get("difficulty", "Moderate")).strip()[:30]
     default_banner = (
@@ -665,25 +943,50 @@ def admin_create_course():
         else ("rose-advanced" if difficulty.lower() in ("advanced", "hard") else "indigo-moderate")
     )
     banner_theme = str(body.get("banner_theme") or default_banner).strip()[:40]
+    banner_ref = str(body.get("banner_url") or body.get("cover_image_url") or "").strip()[:400]
+    thumb_ref = str(body.get("thumbnail_url") or banner_ref).strip()[:400]
+    raw_status = str(body.get("status", "")).strip().lower()
+    if raw_status in ("draft", "published"):
+        is_published = raw_status == "published"
+        status = raw_status
+    else:
+        is_published = bool(body.get("is_published", True))
+        status = "published" if is_published else "draft"
+
+    diff_tier = _normalize_difficulty_tier(difficulty)
+    same_tier_count = sum(1 for c in db.courses.find({}, {"difficulty": 1}) if _normalize_difficulty_tier(c.get("difficulty")) == diff_tier)
+    display_order = max(1, int(body.get("display_order") or (same_tier_count + 1)))
+
+    description = str(body.get("description", "")).strip()[:2000]
+    short_description = str(body.get("short_description") or description[:180]).strip()[:280]
 
     course_doc = {
         "title": title,
         "slug": slug,
-        "description": str(body.get("description", "")).strip()[:500],
+        "short_description": short_description,
+        "description": description,
         "category": str(body.get("category", "Computer Science")).strip()[:60],
         "difficulty": difficulty,
         "banner_theme": banner_theme,
         "instructor": str(body.get("instructor") or mgr_name).strip()[:120],
-        "cover_image_url": str(body.get("cover_image_url", "")).strip()[:400],
+        "banner_url": banner_ref,
+        "cover_image_url": banner_ref,
+        "thumbnail_url": thumb_ref,
+        "display_order": display_order,
+        "status": status,
         "skills": skills,
+        "learning_objectives": learning_objectives,
+        "prerequisites": prerequisites,
+        "final_assessment_config": _sanitize_final_assessment_config(body.get("final_assessment_config")),
         "duration_hours": max(1, min(500, int(body.get("duration_hours", 8) or 8))),
+        "modules_count": 0,
         "managed_by": mgr_id,
         "manager_name": mgr_name,
         "manager_email": mgr_email,
         "copyright_owner": str(body.get("copyright_owner", "CognifyPath Academic Press")).strip()[:140],
         "license_type": str(body.get("license_type", "Institutional Educational License")).strip()[:100],
         "originality_attested": bool(body.get("originality_attested", True)),
-        "is_published": bool(body.get("is_published", True)),
+        "is_published": is_published,
         "is_demo": False,
         "created_by": g.current_user["id"],
         "created_at": now,
@@ -700,10 +1003,10 @@ def admin_create_course():
         actor_role=g.current_user["role"],
         target_type="course",
         target_id=str(res.inserted_id),
-        details={"title": title, "managed_by": mgr_email},
+        details={"title": title, "managed_by": mgr_email, "status": status},
         ip_address=request.remote_addr,
     )
-    return success_response(data={"course": serialize_doc(course_doc)}, message="Course created.", status=201)
+    return success_response(data={"course": _serialize_admin_course(db, course_doc)}, message="Course created.", status=201)
 
 
 @admin_bp.put("/courses/<course_id>")
@@ -728,8 +1031,10 @@ def admin_update_course(course_id: str):
         if len(title) < 3:
             return error_response("Course title must be at least 3 characters.", status=400, code="VALIDATION_ERROR")
         updates["title"] = title
+    if "short_description" in body:
+        updates["short_description"] = str(body["short_description"]).strip()[:280]
     if "description" in body:
-        updates["description"] = str(body["description"]).strip()[:500]
+        updates["description"] = str(body["description"]).strip()[:2000]
     if "category" in body:
         updates["category"] = str(body["category"]).strip()[:60]
     if "difficulty" in body:
@@ -738,24 +1043,37 @@ def admin_update_course(course_id: str):
         updates["banner_theme"] = str(body["banner_theme"]).strip()[:40]
     if "instructor" in body:
         updates["instructor"] = str(body["instructor"]).strip()[:120]
-    if "cover_image_url" in body:
-        updates["cover_image_url"] = str(body["cover_image_url"]).strip()[:400]
+    if "banner_url" in body or "cover_image_url" in body:
+        ref = str(body.get("banner_url") if "banner_url" in body else body.get("cover_image_url", "")).strip()[:400]
+        updates["banner_url"] = ref
+        updates["cover_image_url"] = ref
+    if "thumbnail_url" in body:
+        updates["thumbnail_url"] = str(body["thumbnail_url"]).strip()[:400]
+    if "display_order" in body:
+        updates["display_order"] = max(1, int(body["display_order"] or 1))
     if "duration_hours" in body:
         updates["duration_hours"] = max(1, min(500, int(body["duration_hours"] or 8)))
     if "skills" in body:
-        raw_s = body["skills"]
-        if isinstance(raw_s, str):
-            updates["skills"] = [s.strip()[:40] for s in raw_s.split(",") if s.strip()][:15]
-        elif isinstance(raw_s, list):
-            updates["skills"] = [str(s).strip()[:40] for s in raw_s if str(s).strip()][:15]
+        updates["skills"] = _clean_string_list(body["skills"], max_items=15, max_len=40)
+    if "learning_objectives" in body:
+        updates["learning_objectives"] = _clean_string_list(body["learning_objectives"], max_items=12, max_len=240)
+    if "prerequisites" in body:
+        updates["prerequisites"] = _clean_string_list(body["prerequisites"], max_items=10, max_len=200)
+    if "final_assessment_config" in body:
+        updates["final_assessment_config"] = _sanitize_final_assessment_config(body["final_assessment_config"])
     if "copyright_owner" in body:
         updates["copyright_owner"] = str(body["copyright_owner"]).strip()[:140]
     if "license_type" in body:
         updates["license_type"] = str(body["license_type"]).strip()[:100]
     if "originality_attested" in body and isinstance(body["originality_attested"], bool):
         updates["originality_attested"] = body["originality_attested"]
-    if "is_published" in body and isinstance(body["is_published"], bool):
+    if "status" in body and str(body["status"]).strip().lower() in ("draft", "published"):
+        st = str(body["status"]).strip().lower()
+        updates["status"] = st
+        updates["is_published"] = st == "published"
+    elif "is_published" in body and isinstance(body["is_published"], bool):
         updates["is_published"] = body["is_published"]
+        updates["status"] = "published" if body["is_published"] else "draft"
     if "managed_by" in body and body["managed_by"]:
         mgr_id, mgr_name, mgr_email = _resolve_manager(db, body["managed_by"], g.current_user)
         updates["managed_by"] = mgr_id
@@ -775,7 +1093,7 @@ def admin_update_course(course_id: str):
         details={"fields": [k for k in updates.keys() if k != "updated_at"]},
         ip_address=request.remote_addr,
     )
-    return success_response(data={"course": serialize_doc(updated)}, message="Course updated.")
+    return success_response(data={"course": _serialize_admin_course(db, updated)}, message="Course updated.")
 
 
 @admin_bp.patch("/courses/<course_id>/manager")
@@ -976,6 +1294,8 @@ def admin_create_module():
         "title": title[:140],
         "description": str(body.get("description", "")).strip()[:500],
         "order": order,
+        "is_mandatory": bool(body.get("is_mandatory", True)),
+        "checkpoint_config": _sanitize_checkpoint_config(body.get("checkpoint_config")),
         "is_published": bool(body.get("is_published", True)),
         "managed_by": course_doc.get("managed_by") or g.current_user["id"],
         "is_demo": False,
@@ -984,6 +1304,7 @@ def admin_create_module():
     }
     res = db.modules.insert_one(mod_doc)
     mod_doc["_id"] = res.inserted_id
+    db.courses.update_one({"_id": coid}, {"$set": {"modules_count": db.modules.count_documents({"course_id": coid}), "updated_at": now}})
     return success_response(data={"module": serialize_doc(mod_doc)}, message="Module created.", status=201)
 
 
@@ -1012,6 +1333,10 @@ def admin_update_module(module_id: str):
         updates["description"] = str(body["description"]).strip()[:500]
     if "order" in body:
         updates["order"] = max(1, int(body["order"] or 1))
+    if "is_mandatory" in body and isinstance(body["is_mandatory"], bool):
+        updates["is_mandatory"] = body["is_mandatory"]
+    if "checkpoint_config" in body:
+        updates["checkpoint_config"] = _sanitize_checkpoint_config(body["checkpoint_config"])
     if "is_published" in body and isinstance(body["is_published"], bool):
         updates["is_published"] = body["is_published"]
 
@@ -1050,8 +1375,11 @@ def admin_delete_module(module_id: str):
         return error_response("Module not found.", status=404, code="NOT_FOUND")
     if not _can_manage_entity(existing, g.current_user):
         return error_response("Only the course manager or Administrator can delete this module.", status=403, code="OWNERSHIP_FORBIDDEN")
+    coid = existing.get("course_id")
     db.modules.delete_one({"_id": moid})
     db.topics.update_many({"module_id": moid}, {"$unset": {"module_id": ""}})
+    if coid:
+        db.courses.update_one({"_id": coid}, {"$set": {"modules_count": db.modules.count_documents({"course_id": coid}), "updated_at": utc_now()}})
     return success_response(data={"deleted": True, "id": module_id}, message="Module deleted.")
 
 
@@ -1111,6 +1439,8 @@ def admin_create_topic():
         "difficulty": str(body.get("difficulty", "Intermediate")).strip()[:30],
         "estimated_minutes": max(5, int(body.get("estimated_minutes", 30) or 30)),
         "order": order,
+        "is_mandatory": bool(body.get("is_mandatory", True)),
+        "activities": _sanitize_topic_activities(body.get("activities")),
         "copyright_owner": str(body.get("copyright_owner") or course_doc.get("copyright_owner", "CognifyPath Academic Press")).strip()[:140],
         "license_type": str(body.get("license_type") or course_doc.get("license_type", "Institutional Educational License")).strip()[:100],
         "managed_by": course_doc.get("managed_by") or g.current_user["id"],
@@ -1158,10 +1488,69 @@ def admin_update_topic(topic_id: str):
         updates["order"] = max(1, int(body["order"] or 1))
     if "module_id" in body:
         updates["module_id"] = parse_object_id(str(body["module_id"])) if body["module_id"] else None
+    if "is_mandatory" in body and isinstance(body["is_mandatory"], bool):
+        updates["is_mandatory"] = body["is_mandatory"]
+    if "activities" in body:
+        updates["activities"] = _sanitize_topic_activities(body["activities"])
 
     db.topics.update_one({"_id": toid}, {"$set": updates})
     updated = db.topics.find_one({"_id": toid})
     return success_response(data={"topic": serialize_doc(updated)}, message="Topic updated.")
+
+
+@admin_bp.patch("/topics/reorder")
+@jwt_required
+@any_permission_required("topics.manage", "curriculum.manage", "courses.manage")
+def admin_reorder_topics():
+    body = request.get_json(silent=True) or {}
+    ordered_ids = body.get("topic_ids", [])
+    if not isinstance(ordered_ids, list) or not ordered_ids:
+        return error_response("topic_ids list is required.", status=400, code="VALIDATION_ERROR")
+    db = get_db()
+    now = utc_now()
+    for idx, tid in enumerate(ordered_ids, start=1):
+        toid = parse_object_id(str(tid))
+        if toid:
+            db.topics.update_one({"_id": toid}, {"$set": {"order": idx, "updated_at": now}})
+    return success_response(data={"reordered": True}, message="Topic order updated.")
+
+
+@admin_bp.patch("/topics/<topic_id>/activities/reorder")
+@jwt_required
+@any_permission_required("topics.manage", "curriculum.manage", "courses.manage")
+def admin_reorder_topic_activities(topic_id: str):
+    toid = parse_object_id(topic_id)
+    if toid is None:
+        return error_response("Invalid topic ID.", status=400, code="INVALID_ID")
+    body = request.get_json(silent=True) or {}
+    activity_ids = body.get("activity_ids", [])
+    if not isinstance(activity_ids, list) or not activity_ids:
+        return error_response("activity_ids list is required.", status=400, code="VALIDATION_ERROR")
+    db = get_db()
+    topic_doc = db.topics.find_one({"_id": toid})
+    if not topic_doc:
+        return error_response("Topic not found.", status=404, code="NOT_FOUND")
+    if not _can_manage_entity(topic_doc, g.current_user):
+        return error_response("Only the assigned manager or Administrator can reorder activities.", status=403, code="OWNERSHIP_FORBIDDEN")
+
+    activities = list(topic_doc.get("activities") or [])
+    by_id = {str(a.get("id")): a for a in activities if a.get("id")}
+    reordered = []
+    seen = set()
+    for aid in activity_ids:
+        key = str(aid)
+        if key in by_id and key not in seen:
+            reordered.append(by_id[key])
+            seen.add(key)
+    for a in activities:
+        key = str(a.get("id"))
+        if key not in seen:
+            reordered.append(a)
+    for idx, item in enumerate(reordered, start=1):
+        item["order"] = idx
+    db.topics.update_one({"_id": toid}, {"$set": {"activities": reordered, "updated_at": utc_now()}})
+    updated = db.topics.find_one({"_id": toid})
+    return success_response(data={"topic": serialize_doc(updated)}, message="Topic activities reordered.")
 
 
 @admin_bp.delete("/topics/<topic_id>")

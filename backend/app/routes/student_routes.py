@@ -102,12 +102,20 @@ def get_dashboard():
     for enr in all_enrollments:
         course = db.courses.find_one({"_id": enr.get("course_id")})
         if course:
+            coid = course["_id"]
+            banner_ref = course.get("banner_url") or course.get("cover_image_url") or ""
             item = {
                 "enrollment_id": str(enr["_id"]),
-                "course_id": str(course["_id"]),
+                "course_id": str(coid),
                 "title": course.get("title", "Untitled Course"),
                 "category": course.get("category", "General"),
                 "difficulty": course.get("difficulty", "Intermediate"),
+                "banner_theme": course.get("banner_theme", ""),
+                "banner_url": banner_ref,
+                "cover_image_url": banner_ref,
+                "thumbnail_url": course.get("thumbnail_url") or banner_ref,
+                "modules_count": db.modules.count_documents({"course_id": coid}),
+                "topics_count": db.topics.count_documents({"course_id": coid}),
                 "skills": list(course.get("skills") or []),
                 "duration_hours": course.get("duration_hours", 8),
                 "progress_percentage": enr.get("progress_percentage", 0),

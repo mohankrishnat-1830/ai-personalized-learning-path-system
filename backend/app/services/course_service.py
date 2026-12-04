@@ -34,6 +34,24 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
     pdfs = list_course_pdfs(db, course_oid)
     quizzes = [serialize_quiz(q) for q in db.quizzes.find({"course_id": course_oid})]
 
+    # Dynamic counts & genuine feedback rating
+    course["modules_count"] = len(raw_modules) if raw_modules else (1 if topics else 0)
+    course["topics_count"] = len(topics)
+    course["quizzes_count"] = len(quizzes)
+    course["enrolled_count"] = db.enrollments.count_documents({"course_id": course_oid})
+    reviews = list(db.course_reviews.find({"course_id": course_oid}))
+    course["rating_count"] = len(reviews)
+    course["rating"] = round(sum(float(r.get("rating", 0)) for r in reviews) / len(reviews), 1) if reviews else None
+    my_review = next((r for r in reviews if r.get("user_id") == user_oid), None)
+    course["my_rating"] = int(my_review.get("rating")) if my_review else None
+    banner_ref = course.get("banner_url") or course.get("cover_image_url") or ""
+    course["banner_url"] = banner_ref
+    course["cover_image_url"] = banner_ref
+    course.setdefault("thumbnail_url", banner_ref)
+    course.setdefault("learning_objectives", [])
+    course.setdefault("prerequisites", [])
+    course.setdefault("short_description", (course.get("description") or "")[:180])
+
     topic_oids = [ObjectId(t["id"]) for t in topics if t.get("id")]
     coding_cursor = db.coding_problems.find(
         {
@@ -50,6 +68,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         item["test_cases"] = [tc for tc in item.get("test_cases", []) if not tc.get("is_hidden")]
         item.setdefault("scope", "module" if (item.get("module_id") and not item.get("topic_id")) else "topic")
         coding_problems.append(item)
+    course["coding_labs_count"] = len(coding_problems)
 
     enrollment = db.enrollments.find_one({"user_id": user_oid, "course_id": course_oid})
     progress_doc = db.progress.find_one({"user_id": user_oid, "course_id": course_oid}) or {}
@@ -57,6 +76,9 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
     video_completed_topic_ids = [str(tid) for tid in progress_doc.get("video_completed_topic_ids", [])]
     quiz_completed_topic_ids = [str(tid) for tid in progress_doc.get("quiz_completed_topic_ids", [])]
     coding_completed_topic_ids = [str(tid) for tid in progress_doc.get("coding_completed_topic_ids", [])]
+    reading_completed_topic_ids = [str(tid) for tid in progress_doc.get("reading_completed_topic_ids", [])]
+    completed_activity_ids = [str(aid) for aid in progress_doc.get("completed_activity_ids", [])]
+    activity_status_map = dict(progress_doc.get("activity_status_map", {}))
     passed_coding_problem_ids = [
         str(pid)
         for pid in db.coding_submissions.distinct(
@@ -65,11 +87,21 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         )
         if pid
     ]
+    passed_coding_set = set(passed_coding_problem_ids)
+    passed_quiz_map: dict[str, dict] = {}
+    for qr in db.quiz_results.find({"user_id": user_oid, "course_id": course_oid, "invalidated": {"$ne": True}}).sort("created_at", -1):
+        qid_str = str(qr.get("quiz_id") or "")
+        if qid_str and qid_str not in passed_quiz_map:
+            passed_quiz_map[qid_str] = {
+                "passed": bool(qr.get("passed", True)),
+                "accuracy": float(qr.get("accuracy", 0) or 0),
+            }
 
-    # Build structured modules list, gracefully grouping legacy topics without module_id
+    # Build structured modules list with checkpoint status & sequential module unlocking
     completed_set = set(completed_topic_ids)
     modules_out = []
     assigned_topic_ids: set[str] = set()
+    prev_mandatory_module_satisfied = True
     for m_idx, mod in enumerate(raw_modules, start=1):
         mid = mod["id"]
         mod_topics = [t for t in topics if str(t.get("module_id") or "") == mid]
@@ -81,17 +113,60 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
             for cp in coding_problems
             if str(cp.get("module_id") or "") == mid and (cp.get("scope") == "module" or not cp.get("topic_id"))
         ]
-        all_topics_done = bool(mod_topics) and all(t["id"] in completed_set for t in mod_topics)
+        mandatory_topics = [t for t in mod_topics if t.get("is_mandatory", True)]
+        all_topics_done = bool(mandatory_topics) and all(t["id"] in completed_set for t in mandatory_topics)
+        if not mandatory_topics and mod_topics:
+            all_topics_done = all(t["id"] in completed_set for t in mod_topics)
+        elif not mod_topics:
+            all_topics_done = True
+
+        # Checkpoint evaluation
+        raw_cp_cfg = mod.get("checkpoint_config") if isinstance(mod.get("checkpoint_config"), dict) else {}
+        cp_mode = str(raw_cp_cfg.get("mode") or ("both" if (mod_quizzes and mod_labs) else ("quiz" if mod_quizzes else ("coding_lab" if mod_labs else "none")))).lower()
+        cp_mandatory = bool(raw_cp_cfg.get("mandatory", True)) if cp_mode != "none" else False
+        cp_passing = int(raw_cp_cfg.get("passing_score", 60) or 60)
+
+        target_quiz_id = raw_cp_cfg.get("quiz_id") or (mod_quizzes[0]["id"] if mod_quizzes else None)
+        quiz_attempt = passed_quiz_map.get(str(target_quiz_id)) if target_quiz_id else None
+        quiz_passed = bool(quiz_attempt and quiz_attempt["accuracy"] >= cp_passing) if cp_mode in ("quiz", "both") and target_quiz_id else True
+
+        target_lab_ids = [str(x) for x in (raw_cp_cfg.get("coding_problem_ids") or []) if x] or [lb["id"] for lb in mod_labs]
+        coding_passed = all(lid in passed_coding_set for lid in target_lab_ids) if cp_mode in ("coding_lab", "both") and target_lab_ids else True
+
+        checkpoint_passed = True if cp_mode == "none" else (quiz_passed and coding_passed)
+        module_unlocked = prev_mandatory_module_satisfied
+        module_satisfied = all_topics_done and (not cp_mandatory or checkpoint_passed)
+        if mod.get("is_mandatory", True):
+            prev_mandatory_module_satisfied = prev_mandatory_module_satisfied and module_satisfied
+
         modules_out.append(
             {
                 **mod,
                 "order": mod.get("order", m_idx),
+                "is_mandatory": bool(mod.get("is_mandatory", True)),
                 "topic_ids": [t["id"] for t in mod_topics],
                 "topic_count": len(mod_topics),
                 "completed_topics_count": sum(1 for t in mod_topics if t["id"] in completed_set),
                 "module_quiz": mod_quizzes[0] if mod_quizzes else None,
                 "module_coding_labs": mod_labs,
-                "is_completed": all_topics_done,
+                "is_completed": module_satisfied and (bool(mod_topics) or cp_mode != "none"),
+                "is_locked": not module_unlocked,
+                "checkpoint_config": {
+                    "mode": cp_mode,
+                    "mandatory": cp_mandatory,
+                    "passing_score": cp_passing,
+                    "quiz_id": target_quiz_id,
+                    "coding_problem_ids": target_lab_ids,
+                },
+                "checkpoint_status": {
+                    "mode": cp_mode,
+                    "mandatory": cp_mandatory,
+                    "passing_score": cp_passing,
+                    "unlocked": module_unlocked and all_topics_done,
+                    "quiz_passed": quiz_passed,
+                    "coding_passed": coding_passed,
+                    "passed": checkpoint_passed,
+                },
             }
         )
 
@@ -107,6 +182,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
                 "title": "Module 1: Core Curriculum" if not raw_modules else "Additional Curriculum Topics",
                 "description": course.get("description", ""),
                 "order": len(modules_out) + 1,
+                "is_mandatory": True,
                 "is_published": True,
                 "topic_ids": [t["id"] for t in unassigned],
                 "topic_count": len(unassigned),
@@ -114,6 +190,9 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
                 "module_quiz": None,
                 "module_coding_labs": [],
                 "is_completed": bool(unassigned) and all(t["id"] in completed_set for t in unassigned),
+                "is_locked": not prev_mandatory_module_satisfied,
+                "checkpoint_config": {"mode": "none", "mandatory": False, "passing_score": 60, "quiz_id": None, "coding_problem_ids": []},
+                "checkpoint_status": {"mode": "none", "mandatory": False, "passing_score": 60, "unlocked": True, "quiz_passed": True, "coding_passed": True, "passed": True},
             }
         )
 
@@ -125,6 +204,14 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         {"user_id": user_oid, "course_id": course_oid}
     )
     completion_eligibility = compute_course_completion_eligibility(db, user_oid, course_oid)
+    final_assessment_stages = compute_final_assessment_stages(
+        db,
+        user_oid=user_oid,
+        course_oid=course_oid,
+        course_doc=course_doc,
+        completion_assignment=completion_assignment,
+        completion_eligibility=completion_eligibility,
+    )
 
     return {
         "course": course,
@@ -138,6 +225,7 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
         "pending_course_interview": serialize_doc(pending_trigger) if pending_trigger else None,
         "completion_assignment": serialize_doc(completion_assignment) if completion_assignment else None,
         "completion_eligibility": completion_eligibility,
+        "final_assessment_stages": final_assessment_stages,
         "progress": {
             "completion_percentage": progress_doc.get("completion_percentage", 0),
             "completed_topic_ids": completed_topic_ids,
@@ -145,12 +233,159 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
             "video_completed_topic_ids": video_completed_topic_ids,
             "quiz_completed_topic_ids": quiz_completed_topic_ids,
             "coding_completed_topic_ids": coding_completed_topic_ids,
+            "reading_completed_topic_ids": reading_completed_topic_ids,
+            "completed_activity_ids": completed_activity_ids,
+            "activity_status_map": activity_status_map,
             "passed_coding_problem_ids": passed_coding_problem_ids,
             "video_watch_progress": progress_doc.get("video_watch_progress", {}),
             "max_video_speed": MAX_VIDEO_PLAYBACK_SPEED,
             "time_spent_minutes": progress_doc.get("time_spent_minutes", 0),
         },
     }
+
+
+def compute_final_assessment_stages(
+    db: Database,
+    user_oid: ObjectId,
+    course_oid: ObjectId,
+    course_doc: dict,
+    completion_assignment: dict | None,
+    completion_eligibility: dict,
+) -> list[dict]:
+    """Compute strict staged final assessment workflow:
+    1. Final Mock Quiz -> 2. Final Mock Coding -> 3. AI Interview -> 4. Final Completion -> 5. Certificate.
+    """
+    cfg = course_doc.get("final_assessment_config") if isinstance(course_doc.get("final_assessment_config"), dict) else {}
+    mq_cfg = cfg.get("mock_quiz") if isinstance(cfg.get("mock_quiz"), dict) else {}
+    mc_cfg = cfg.get("mock_coding") if isinstance(cfg.get("mock_coding"), dict) else {}
+    iv_cfg = cfg.get("ai_interview") if isinstance(cfg.get("ai_interview"), dict) else {}
+
+    mq_enabled = bool(mq_cfg.get("enabled", True))
+    mc_enabled = bool(mc_cfg.get("enabled", True))
+    iv_enabled = bool(iv_cfg.get("enabled", True))
+    cert_enabled = bool(cfg.get("certificate_enabled", True))
+
+    curriculum_ready = bool(
+        completion_eligibility.get("all_modules_completed")
+        and completion_eligibility.get("quizzes_verified")
+        and completion_eligibility.get("labs_verified")
+        and completion_eligibility.get("integrity_clear")
+    )
+
+    # 1. Final Mock Quiz
+    course_mock_id = (completion_assignment or {}).get("assigned_mock_test_id")
+    if not course_mock_id:
+        m_doc = db.mock_tests.find_one({"course_id": course_oid})
+        course_mock_id = str(m_doc["_id"]) if m_doc else None
+    mock_query: dict = {"user_id": user_oid, "invalidated": {"$ne": True}}
+    if course_mock_id and ObjectId.is_valid(str(course_mock_id)):
+        mock_query["mock_test_id"] = ObjectId(str(course_mock_id))
+    mock_attempts = list(db.mock_test_attempts.find(mock_query).sort("created_at", -1))
+    if not mock_attempts and not course_mock_id:
+        mock_attempts = list(db.mock_test_attempts.find({"user_id": user_oid, "invalidated": {"$ne": True}}).sort("created_at", -1))
+    mq_passing = int(mq_cfg.get("passing_score", 60) or 60)
+    best_mock = max((float(a.get("accuracy", 0) or 0) for a in mock_attempts), default=None)
+    mq_done = (not mq_enabled) or (best_mock is not None and (best_mock >= mq_passing or not cfg))
+
+    # 2. Final Mock Coding
+    assigned_coding_ids = list((completion_assignment or {}).get("assigned_coding_problem_ids") or [])
+    if not assigned_coding_ids and mc_cfg.get("problem_ids"):
+        assigned_coding_ids = [str(x) for x in mc_cfg["problem_ids"] if x]
+    if not assigned_coding_ids:
+        assigned_coding_ids = [
+            str(cp["_id"])
+            for cp in db.coding_problems.find({"course_id": course_oid, "scope": "module"}, {"_id": 1}).limit(3)
+        ]
+    coding_passed_count = 0
+    for pid in assigned_coding_ids:
+        if ObjectId.is_valid(str(pid)):
+            if db.coding_submissions.find_one({"user_id": user_oid, "problem_id": ObjectId(str(pid)), "passed_all": True, "invalidated": {"$ne": True}}):
+                coding_passed_count += 1
+    mc_done = (not mc_enabled) or (bool(assigned_coding_ids) and coding_passed_count >= len(assigned_coding_ids))
+
+    # 3. AI Interview
+    iv_sessions = list(
+        db.interview_sessions.find(
+            {"user_id": user_oid, "course_id": course_oid, "status": "completed"}
+        ).sort("created_at", -1)
+    )
+    iv_passing = int(iv_cfg.get("passing_score", 60) or 60)
+    best_iv = max((float(s.get("average_score", 0) or 0) for s in iv_sessions), default=None)
+    iv_done = (not iv_enabled) or (best_iv is not None and best_iv >= iv_passing)
+
+    # Sequential stage gating
+    mq_status = "skipped" if not mq_enabled else ("completed" if mq_done else ("available" if curriculum_ready else "locked"))
+    mc_unlocked = curriculum_ready and mq_done
+    mc_status = "skipped" if not mc_enabled else ("completed" if mc_done else ("available" if mc_unlocked else "locked"))
+    iv_unlocked = mc_unlocked and mc_done
+    iv_status = "skipped" if not iv_enabled else ("completed" if iv_done else ("available" if iv_unlocked else "locked"))
+
+    all_stages_done = curriculum_ready and mq_done and mc_done and iv_done
+    cert_doc = completion_eligibility.get("certificate")
+    completion_status = "completed" if all_stages_done else "locked"
+    cert_status = "skipped" if not cert_enabled else ("completed" if cert_doc else ("available" if completion_eligibility.get("eligible_for_certificate") else "locked"))
+
+    return [
+        {
+            "key": "final_mock_quiz",
+            "order": 1,
+            "title": "Final Mock Quiz",
+            "enabled": mq_enabled,
+            "status": mq_status,
+            "passing_score": mq_passing,
+            "best_score": best_mock,
+            "attempts_count": len(mock_attempts),
+            "mock_test_id": course_mock_id,
+            "config": mq_cfg,
+            "action_url": "/student/mock-tests",
+        },
+        {
+            "key": "final_mock_coding",
+            "order": 2,
+            "title": "Final Mock Coding Assessment",
+            "enabled": mc_enabled,
+            "status": mc_status,
+            "passing_score": int(mc_cfg.get("passing_score", 60) or 60),
+            "passed_count": coding_passed_count,
+            "total_count": len(assigned_coding_ids),
+            "problem_ids": assigned_coding_ids,
+            "primary_problem_id": assigned_coding_ids[0] if assigned_coding_ids else None,
+            "action_url": (
+                f"/student/coding-lab?courseId={course_oid}&problemId={assigned_coding_ids[0]}"
+                if assigned_coding_ids
+                else f"/student/coding-lab?courseId={course_oid}"
+            ),
+        },
+        {
+            "key": "ai_interview",
+            "order": 3,
+            "title": "AI Interview",
+            "enabled": iv_enabled,
+            "status": iv_status,
+            "passing_score": iv_passing,
+            "best_score": best_iv,
+            "sessions_count": len(iv_sessions),
+            "question_count": int(iv_cfg.get("question_count", 3) or 3),
+            "action_url": f"/student/ai-interview?courseId={course_oid}",
+        },
+        {
+            "key": "final_completion",
+            "order": 4,
+            "title": "Final Completion",
+            "enabled": True,
+            "status": completion_status,
+            "action_url": f"/student/courses/{course_oid}",
+        },
+        {
+            "key": "certificate",
+            "order": 5,
+            "title": "Certificate Generation",
+            "enabled": cert_enabled,
+            "status": cert_status,
+            "credential_code": (cert_doc or {}).get("credential_code"),
+            "action_url": f"/student/courses/{course_oid}",
+        },
+    ]
 
 
 def compute_course_completion_eligibility(db: Database, user_oid: ObjectId, course_oid: ObjectId) -> dict:
@@ -259,8 +494,43 @@ def compute_course_completion_eligibility(db: Database, user_oid: ObjectId, cour
         blocking_reasons.append("Complete at least one valid proctored Mock Test for verified certification.")
 
     cert_doc = db.certificates.find_one({"user_id": user_oid, "course_id": course_oid})
+    course_doc = find_course_by_id(db, course_oid) or {}
+    final_cfg = course_doc.get("final_assessment_config")
+    final_stages_verified = True
+    if isinstance(final_cfg, dict):
+        mc_cfg = final_cfg.get("mock_coding") if isinstance(final_cfg.get("mock_coding"), dict) else {}
+        iv_cfg = final_cfg.get("ai_interview") if isinstance(final_cfg.get("ai_interview"), dict) else {}
+        if mc_cfg.get("enabled"):
+            # Must pass at least the capstone / module coding lab(s)
+            cap_ids = [
+                ObjectId(str(x))
+                for x in (mc_cfg.get("problem_ids") or [])
+                if ObjectId.is_valid(str(x))
+            ] or [
+                cp["_id"]
+                for cp in db.coding_problems.find({"course_id": course_oid, "scope": "module"}, {"_id": 1}).limit(3)
+            ]
+            for cid_obj in cap_ids:
+                if not db.coding_submissions.find_one({"user_id": user_oid, "problem_id": cid_obj, "passed_all": True, "invalidated": {"$ne": True}}):
+                    final_stages_verified = False
+                    blocking_reasons.append("Complete and pass the Final Mock Coding Assessment.")
+                    break
+        if iv_cfg.get("enabled"):
+            iv_passing = int(iv_cfg.get("passing_score", 60) or 60)
+            iv_done = db.interview_sessions.find_one(
+                {
+                    "user_id": user_oid,
+                    "course_id": course_oid,
+                    "status": "completed",
+                    "average_score": {"$gte": iv_passing},
+                }
+            )
+            if not iv_done:
+                final_stages_verified = False
+                blocking_reasons.append(f"Complete the course AI Interview with >= {iv_passing}% score.")
+
     eligible_for_interview = all_modules_completed and quizzes_verified and labs_verified and integrity_clear
-    eligible_for_certificate = eligible_for_interview and mock_tests_verified
+    eligible_for_certificate = eligible_for_interview and mock_tests_verified and final_stages_verified
 
     return {
         "all_modules_completed": all_modules_completed,
@@ -653,12 +923,11 @@ def record_video_watch_progress(
     watch_map[topic_id] = max(float(watch_map.get(topic_id, 0)), pct)
 
     completed_ids = list(progress_doc.get("completed_topic_ids", []))
-    has_quiz = db.quizzes.count_documents({"topic_id": topic_oid}) > 0
-    has_lab = db.coding_problems.count_documents({"topic_id": topic_oid}) > 0
-    quiz_done = topic_oid in list(progress_doc.get("quiz_completed_topic_ids", []))
-    lab_done = topic_oid in list(progress_doc.get("coding_completed_topic_ids", []))
+    quiz_ids = list(progress_doc.get("quiz_completed_topic_ids", []))
+    coding_ids = list(progress_doc.get("coding_completed_topic_ids", []))
+    completed_activity_ids = [str(x) for x in progress_doc.get("completed_activity_ids", [])]
 
-    if video_done and (not has_quiz or quiz_done) and (not has_lab or lab_done):
+    if video_done and _topic_is_satisfied_by_progress(db, topic_oid, video_ids, quiz_ids, coding_ids, completed_activity_ids):
         if topic_oid not in completed_ids:
             completed_ids.append(topic_oid)
 
@@ -712,6 +981,139 @@ def record_video_watch_progress(
     }
 
 
+def _topic_is_satisfied_by_progress(
+    db: Database,
+    topic_oid: ObjectId,
+    video_ids: list,
+    quiz_ids: list,
+    coding_ids: list,
+    completed_activity_ids: list[str],
+) -> bool:
+    topic_doc = db.topics.find_one({"_id": topic_oid}) or {}
+    activities = topic_doc.get("activities") or []
+    if isinstance(activities, list) and len(activities) > 0:
+        mandatory_acts = [a for a in activities if isinstance(a, dict) and a.get("mandatory", True)]
+        if not mandatory_acts:
+            return True
+        done_act_set = set(str(x) for x in completed_activity_ids)
+        for act in mandatory_acts:
+            aid = str(act.get("id") or "")
+            atype = str(act.get("type") or "").lower()
+            if aid in done_act_set:
+                continue
+            if atype == "video" and topic_oid in video_ids:
+                continue
+            if atype == "quiz" and topic_oid in quiz_ids:
+                continue
+            if atype == "coding_lab" and topic_oid in coding_ids:
+                continue
+            return False
+        return True
+
+    has_quiz = db.quizzes.count_documents({"topic_id": topic_oid}) > 0
+    has_lab = db.coding_problems.count_documents({"topic_id": topic_oid}) > 0
+    return (not has_quiz or topic_oid in quiz_ids) and (not has_lab or topic_oid in coding_ids)
+
+
+def record_activity_completion(
+    db: Database,
+    user_oid: ObjectId,
+    user_email: str,
+    course_id: str,
+    topic_id: str,
+    activity_id: str,
+    status: str = "completed",
+    minutes_spent: int = 5,
+    ip_address: str | None = None,
+) -> dict:
+    try:
+        course_oid = ObjectId(course_id)
+        topic_oid = ObjectId(topic_id)
+    except Exception as exc:
+        raise ServiceError("Invalid course or topic ID.", status=400, code="INVALID_ID") from exc
+
+    if not activity_id or not str(activity_id).strip():
+        raise ServiceError("activity_id is required.", status=400, code="VALIDATION_ERROR")
+
+    enrollment = db.enrollments.find_one({"user_id": user_oid, "course_id": course_oid})
+    if not enrollment:
+        raise ServiceError("Enroll in this course before recording progress.", status=403, code="NOT_ENROLLED")
+
+    topic_doc = db.topics.find_one({"_id": topic_oid, "course_id": course_oid})
+    if not topic_doc:
+        raise ServiceError("Topic does not belong to this course.", status=404, code="TOPIC_NOT_FOUND")
+
+    clean_status = status if status in ("completed", "in_progress", "failed") else "completed"
+    now = utc_now()
+    progress_doc = db.progress.find_one({"user_id": user_oid, "course_id": course_oid}) or {}
+    completed_activity_ids = [str(x) for x in progress_doc.get("completed_activity_ids", [])]
+    status_map = dict(progress_doc.get("activity_status_map", {}))
+    status_map[activity_id] = clean_status
+    if clean_status == "completed" and activity_id not in completed_activity_ids:
+        completed_activity_ids.append(activity_id)
+    elif clean_status != "completed" and activity_id in completed_activity_ids:
+        completed_activity_ids.remove(activity_id)
+
+    reading_ids = list(progress_doc.get("reading_completed_topic_ids", []))
+    if clean_status == "completed" and topic_oid not in reading_ids:
+        reading_ids.append(topic_oid)
+
+    video_ids = list(progress_doc.get("video_completed_topic_ids", []))
+    quiz_ids = list(progress_doc.get("quiz_completed_topic_ids", []))
+    coding_ids = list(progress_doc.get("coding_completed_topic_ids", []))
+    completed_ids = list(progress_doc.get("completed_topic_ids", []))
+
+    if _topic_is_satisfied_by_progress(db, topic_oid, video_ids, quiz_ids, coding_ids, completed_activity_ids):
+        if topic_oid not in completed_ids:
+            completed_ids.append(topic_oid)
+
+    prev_minutes = int(progress_doc.get("time_spent_minutes", 0))
+    total_minutes = prev_minutes + max(0, min(180, int(minutes_spent or 0)))
+    completion_pct, new_status = _recompute_completion(db, user_oid, course_oid, completed_ids, now)
+
+    db.progress.update_one(
+        {"user_id": user_oid, "course_id": course_oid},
+        {
+            "$set": {
+                "completed_activity_ids": completed_activity_ids,
+                "activity_status_map": status_map,
+                "reading_completed_topic_ids": reading_ids,
+                "completed_topic_ids": completed_ids,
+                "completion_percentage": completion_pct,
+                "time_spent_minutes": total_minutes,
+                "last_topic_id": topic_oid,
+                "updated_at": now,
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+
+    record_audit_log(
+        db,
+        action="progress.activity_updated",
+        actor_id=str(user_oid),
+        actor_email=user_email,
+        actor_role="student",
+        target_type="activity",
+        target_id=activity_id,
+        details={"course_id": course_id, "topic_id": topic_id, "status": clean_status},
+        ip_address=ip_address,
+    )
+    return {
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "activity_id": activity_id,
+        "activity_status": clean_status,
+        "completed_activity_ids": completed_activity_ids,
+        "activity_status_map": status_map,
+        "completed_topic_ids": [str(tid) for tid in completed_ids],
+        "completion_percentage": completion_pct,
+        "status": new_status,
+        "time_spent_minutes": total_minutes,
+    }
+
+
 def mark_topic_step_completed(
     db: Database,
     user_oid: ObjectId,
@@ -727,6 +1129,7 @@ def mark_topic_step_completed(
     quiz_ids = list(progress_doc.get("quiz_completed_topic_ids", []))
     coding_ids = list(progress_doc.get("coding_completed_topic_ids", []))
     completed_ids = list(progress_doc.get("completed_topic_ids", []))
+    completed_activity_ids = [str(x) for x in progress_doc.get("completed_activity_ids", [])]
 
     if step == "quiz" and topic_oid not in quiz_ids:
         quiz_ids.append(topic_oid)
@@ -737,9 +1140,7 @@ def mark_topic_step_completed(
         if topic_oid not in video_ids:
             video_ids.append(topic_oid)
 
-    has_quiz = db.quizzes.count_documents({"topic_id": topic_oid}) > 0
-    has_lab = db.coding_problems.count_documents({"topic_id": topic_oid}) > 0
-    if (not has_quiz or topic_oid in quiz_ids) and (not has_lab or topic_oid in coding_ids):
+    if _topic_is_satisfied_by_progress(db, topic_oid, video_ids, quiz_ids, coding_ids, completed_activity_ids):
         if topic_oid not in completed_ids:
             completed_ids.append(topic_oid)
 

@@ -9,6 +9,7 @@ from app.ml.engine import (
     get_model_diagnostics,
     train_and_persist_readiness_model,
 )
+from app.ml.content_recommender import build_personalized_content_recommendations
 from app.models.user_model import record_audit_log, serialize_doc
 from app.services.gemini_service import generate_study_assistant_reply
 from app.services.rbac_service import ADMIN_PORTAL_ROLES
@@ -183,3 +184,16 @@ def ask_study_assistant():
         course_titles=course_titles,
     )
     return success_response(data=result, message="Study assistant guidance ready.")
+
+
+@ai_bp.get("/content-recommendations")
+@jwt_required
+@roles_required("student")
+def get_personalized_content_recommendations():
+    db = get_db()
+    user_oid = ObjectId(g.current_user["id"])
+    payload = build_personalized_content_recommendations(db, user_oid)
+    return success_response(
+        data=payload,
+        message="Personalized multi-modal learning recommendations generated from MongoDB telemetry.",
+    )

@@ -62,7 +62,19 @@ def ensure_indexes(database: Database) -> None:
 
     _ensure_index(database.courses, [("slug", ASCENDING)], unique=True, sparse=True, name="idx_courses_slug")
     _ensure_index(database.courses, [("category", ASCENDING)], name="idx_courses_category")
+    _ensure_index(database.courses, [("difficulty", ASCENDING), ("display_order", ASCENDING)], name="idx_courses_diff_order")
     _ensure_index(database.course_categories, [("slug", ASCENDING)], unique=True, name="idx_categories_slug")
+    _ensure_index(
+        database.course_reviews,
+        [("course_id", ASCENDING), ("user_id", ASCENDING)],
+        unique=True,
+        name="idx_course_reviews_course_user",
+    )
+    _ensure_index(
+        database.content_recommendations,
+        [("user_id", ASCENDING), ("updated_at", DESCENDING)],
+        name="idx_content_recs_user",
+    )
 
     _ensure_index(database.modules, [("course_id", ASCENDING), ("order", ASCENDING)], name="idx_modules_course_order")
     _ensure_index(database.topics, [("course_id", ASCENDING), ("order", ASCENDING)], name="idx_topics_course_order")
