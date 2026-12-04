@@ -15,6 +15,7 @@ import {
   Scale,
   BookOpen,
   History,
+  RotateCcw,
 } from 'lucide-react';
 import {
   fetchCodingProblems,
@@ -61,6 +62,21 @@ const ALL_LANGUAGES: CodingLanguage[] = [
   'sql',
 ];
 
+const DEFAULT_STARTER_CODE: Record<CodingLanguage, string> = {
+  c: '#include <stdio.h>\nint main(void) {\n    return 0;\n}\n',
+  cpp: '#include <iostream>\nusing namespace std;\nint main() {\n    return 0;\n}\n',
+  java: 'import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}\n',
+  javascript: "const fs = require('fs');\nconst input = fs.readFileSync(0, 'utf8').trim();\n",
+  python: 'import sys\n# Read from sys.stdin.read()\n',
+  react: 'export default function App({ input }) {\n  return <div className="output">{input}</div>;\n}\n',
+  sql: '-- Write a standard SQL SELECT query\nSELECT name, department FROM students ORDER BY id;\n',
+};
+
+function formatConstraintsText(val: unknown): string {
+  if (Array.isArray(val)) return val.map((v) => String(v).trim()).filter(Boolean).join(' · ');
+  return String(val || '').trim();
+}
+
 export function CodingLabPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -102,26 +118,44 @@ export function CodingLabPage() {
   const [showReferenceSolution, setShowReferenceSolution] = useState(false);
   const [hintText, setHintText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const draftsRef = useRef<Record<string, string>>({});
 
   const pickDefaultLanguage = (p: CodingProblem): CodingLanguage => {
     if (p.problem_mode === 'sql') return 'sql';
     const supported =
       p.supported_languages && p.supported_languages.length > 0
         ? p.supported_languages
-        : ALL_LANGUAGES;
+        : ALL_LANGUAGES.filter((l) => l !== 'sql');
     return supported.includes('python') ? 'python' : supported[0];
   };
 
+  const getStarterOrDraft = (p: CodingProblem, lang: CodingLanguage): string => {
+    const key = `${p.id}:${lang}`;
+    if (draftsRef.current[key] !== undefined) {
+      return draftsRef.current[key];
+    }
+    return p.starter_code?.[lang] || DEFAULT_STARTER_CODE[lang] || '';
+  };
+
   const applyProblemSelection = (p: CodingProblem) => {
+    if (selected) {
+      draftsRef.current[`${selected.id}:${language}`] = code;
+    }
+    if (returnTimerRef.current !== null) {
+      window.clearTimeout(returnTimerRef.current);
+      returnTimerRef.current = null;
+    }
     const defaultLang = pickDefaultLanguage(p);
     setSelected(p);
     setLanguage(defaultLang);
-    setCode(p.starter_code?.[defaultLang] || '');
+    setCode(getStarterOrDraft(p, defaultLang));
+    setSubmittedNotice(null);
     setLastResult(null);
     setDryRun(null);
     setShowReferenceSolution(false);
     setSqlTerminalResult(null);
     setHintText(null);
+    setError(null);
   };
 
   useEffect(() => {
@@ -155,12 +189,23 @@ export function CodingLabPage() {
   }, [requestedProblemId, requestedTopicId, requestedCourseId]);
 
   const handleLanguageChange = (lang: CodingLanguage) => {
+    if (selected) {
+      draftsRef.current[`${selected.id}:${language}`] = code;
+    }
     setLanguage(lang);
     if (selected) {
-      setCode(selected.starter_code?.[lang] || '');
+      setCode(getStarterOrDraft(selected, lang));
     }
     setLastResult(null);
+    setDryRun(null);
     setShowReferenceSolution(false);
+  };
+
+  const handleResetStarter = () => {
+    if (!selected) return;
+    const starter = selected.starter_code?.[language] || DEFAULT_STARTER_CODE[language] || '';
+    draftsRef.current[`${selected.id}:${language}`] = starter;
+    setCode(starter);
   };
 
   const handleCodeChange = (nextCode: string, proctorCtx: ProctorRuntimeContext) => {
@@ -171,7 +216,27 @@ export function CodingLabPage() {
         `Large external code injection (+${burst.addedChars} chars / +${burst.lineDelta} lines) detected in editor.`,
       );
     }
+    if (selected) {
+      draftsRef.current[`${selected.id}:${language}`] = nextCode;
+    }
     setCode(nextCode);
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const target = e.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const updated = `${code.slice(0, start)}  ${code.slice(end)}`;
+      if (selected) {
+        draftsRef.current[`${selected.id}:${language}`] = updated;
+      }
+      setCode(updated);
+      window.requestAnimationFrame(() => {
+        target.selectionStart = target.selectionEnd = start + 2;
+      });
+    }
   };
 
   const handleRunSqlTerminal = async (overrideQuery?: string) => {
@@ -227,15 +292,19 @@ export function CodingLabPage() {
       setLastResult(sub);
       setSubmissions((prev) => [sub, ...prev]);
       setDryRun(null);
-      // Final submission: release camera/mic/fullscreen immediately, then return automatically.
-      await proctorCtx.finishProctoring();
       const target = selected.course_id ? `/student/courses/${selected.course_id}` : '/student/my-learning';
       setReturnTo(target);
-      setSubmittedNotice(
-        `Assessment submitted — ${sub.passed_count}/${sub.total_cases} test cases passed (${sub.pass_percentage}%). Camera and microphone are now off. Returning automatically...`,
-      );
-      if (returnTimerRef.current !== null) window.clearTimeout(returnTimerRef.current);
-      returnTimerRef.current = window.setTimeout(() => navigate(target), 3500);
+      if (sub.passed_all) {
+        // Passed all test cases: release camera/mic/fullscreen and allow student to review or return.
+        await proctorCtx.finishProctoring();
+        setSubmittedNotice(
+          `Assessment passed (${sub.passed_count}/${sub.total_cases} cases · ${sub.pass_percentage}%). Camera and microphone are now off.`,
+        );
+        if (returnTimerRef.current !== null) window.clearTimeout(returnTimerRef.current);
+        returnTimerRef.current = window.setTimeout(() => navigate(target), 4500);
+      } else {
+        setSubmittedNotice(null);
+      }
     } catch (err) {
       const msg = extractApiError(err, 'Code execution failed.');
       if (msg.toLowerCase().includes('proctoring') || msg.toLowerCase().includes('locked')) {
@@ -457,6 +526,11 @@ export function CodingLabPage() {
                                     )}
                                     <span>{p.title}</span>
                                   </span>
+                                  {p.scope === 'module' && (
+                                    <span className="coding-lab__mode-badge">
+                                      Checkpoint
+                                    </span>
+                                  )}
                                   {p.problem_mode === 'sql' && (
                                     <span className="coding-lab__mode-badge coding-lab__mode-badge--sql">
                                       SQL DB
@@ -464,7 +538,7 @@ export function CodingLabPage() {
                                   )}
                                 </div>
                                 <div className="text-[11px] mt-0.5 ui-text-muted">
-                                  {p.difficulty} · {p.marks ?? 10} pts
+                                  {p.difficulty} · {p.marks ?? 100} pts
                                 </div>
                               </button>
                             );
@@ -483,12 +557,26 @@ export function CodingLabPage() {
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-base font-semibold">{selected.title}</h3>
                       <span className="text-[11px] font-mono-tabular ui-text-muted">
-                        {selected.marks ?? 10} Marks
+                        {selected.marks ?? 100} Marks
                       </span>
                     </div>
-                    <p className="text-xs leading-relaxed ui-text-secondary">{selected.description}</p>
+                    <p className="text-xs leading-relaxed ui-text-secondary whitespace-pre-line">
+                      {selected.description}
+                    </p>
+                    {selected.input_format && (
+                      <div className="text-[11px] ui-text-secondary">
+                        <span className="font-semibold ui-text-primary">Input: </span>
+                        {selected.input_format}
+                      </div>
+                    )}
+                    {selected.output_format && (
+                      <div className="text-[11px] ui-text-secondary">
+                        <span className="font-semibold ui-text-primary">Output: </span>
+                        {selected.output_format}
+                      </div>
+                    )}
                     <div className="text-[11px] font-mono-tabular ui-text-muted">
-                      Constraints: {selected.constraints}
+                      Constraints: {formatConstraintsText(selected.constraints) || 'Time limit: 3s'}
                     </div>
 
                     {selected.copyright_owner && (
@@ -513,20 +601,35 @@ export function CodingLabPage() {
                     )}
 
                     <div className="space-y-2 pt-2">
-                      <div className="text-xs font-semibold">Sample Test Cases</div>
-                      {selected.test_cases.map((tc, i) => (
-                        <div
-                          key={i}
-                          className="surface-subtle rounded-lg p-2.5 text-xs font-mono-tabular space-y-1"
-                        >
-                          <div>
-                            <span className="ui-text-muted">In:</span> {tc.input.replace(/\n/g, ' | ')}
-                          </div>
-                          <div>
-                            <span className="ui-text-muted">Expected:</span> {tc.expected_output}
-                          </div>
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                        <span>Sample Test Cases</span>
+                        {(selected.hidden_cases_count ?? 0) > 0 && (
+                          <span className="text-[10px] font-normal ui-text-muted">
+                            +{selected.hidden_cases_count} hidden grading{' '}
+                            {selected.hidden_cases_count === 1 ? 'case' : 'cases'}
+                          </span>
+                        )}
+                      </div>
+                      {(selected.test_cases || []).length === 0 ? (
+                        <div className="surface-subtle rounded-lg p-2.5 text-xs ui-text-muted">
+                          No visible sample test cases configured.
                         </div>
-                      ))}
+                      ) : (
+                        (selected.test_cases || []).map((tc, i) => (
+                          <div
+                            key={i}
+                            className="surface-subtle rounded-lg p-2.5 text-xs font-mono-tabular space-y-1"
+                          >
+                            <div>
+                              <span className="ui-text-muted">In:</span>{' '}
+                              {String(tc.input || '').replace(/\n/g, ' | ') || '(empty)'}
+                            </div>
+                            <div>
+                              <span className="ui-text-muted">Expected:</span> {tc.expected_output}
+                            </div>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 )}
@@ -550,28 +653,25 @@ export function CodingLabPage() {
                       ))}
                     </div>
 
-                    <div className="text-[11px] font-mono-tabular ui-text-muted">
-                      Runtime: {LANGUAGE_META[language]?.engine || language}
+                    <div className="flex items-center gap-3 text-[11px] font-mono-tabular ui-text-muted">
+                      <span>Runtime: {LANGUAGE_META[language]?.engine || language}</span>
+                      <button
+                        type="button"
+                        onClick={handleResetStarter}
+                        disabled={!selected || Boolean(submittedNotice)}
+                        className="hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Starter</span>
+                      </button>
                     </div>
                   </div>
 
                   <textarea
                     value={code}
                     onChange={(e) => handleCodeChange(e.target.value, proctorCtx)}
-                    onCopy={(e) => {
-                      e.preventDefault();
-                      void proctorCtx.reportCustomViolation('copy_attempt', 'Copying code from the Coding Lab editor is restricted.');
-                    }}
-                    onCut={(e) => {
-                      e.preventDefault();
-                      void proctorCtx.reportCustomViolation('cut_attempt', 'Cutting code from the Coding Lab editor is restricted.');
-                    }}
-                    onPaste={(e) => {
-                      e.preventDefault();
-                      void proctorCtx.reportCustomViolation('paste_attempt', 'Pasting external code into the Coding Lab editor is blocked.');
-                    }}
+                    onKeyDown={handleEditorKeyDown}
                     onDrop={(e) => e.preventDefault()}
-                    onContextMenu={(e) => e.preventDefault()}
                     rows={isSqlMode ? 8 : 13}
                     aria-label="Code and SQL query editor"
                     spellCheck={false}
@@ -599,7 +699,16 @@ export function CodingLabPage() {
                             className="ui-btn-outline px-3 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                           >
                             <Table2 className="w-3.5 h-3.5" />
-                            <span>Inspect Tables (.tables)</span>
+                            <span>.tables</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRunSqlTerminal('.schema')}
+                            disabled={runningSql}
+                            className="ui-btn-outline px-3 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            <span>.schema</span>
                           </button>
                           <button
                             type="button"
@@ -650,13 +759,27 @@ export function CodingLabPage() {
                       className="rounded-xl p-3.5 text-xs border border-emerald-800 bg-emerald-950/40 text-emerald-200 flex flex-wrap items-center justify-between gap-3"
                     >
                       <span>{submittedNotice}</span>
-                      <button
-                        type="button"
-                        onClick={() => navigate(returnTo)}
-                        className="ui-btn-outline px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                      >
-                        Go back now
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (returnTimerRef.current !== null) {
+                              window.clearTimeout(returnTimerRef.current);
+                              returnTimerRef.current = null;
+                            }
+                          }}
+                          className="ui-btn-outline px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          Stay on Results
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(returnTo)}
+                          className="ui-btn-outline px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          Return to Course
+                        </button>
+                      </div>
                     </div>
                   )}
 

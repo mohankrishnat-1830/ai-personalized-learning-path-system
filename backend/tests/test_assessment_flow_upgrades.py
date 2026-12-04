@@ -444,3 +444,76 @@ def test_ml_engine_hybrid_recommender_and_stacking_metrics(ctx):
     assert set(("content_tfidf", "collaborative_knn", "skill_gap", "zpd_fit")).issubset(
         recs[0]["algorithm_breakdown"].keys()
     )
+
+
+def test_coding_lab_normalization_full_admin_edit_and_sql_comments(ctx):
+    c, db = ctx["client"], ctx["db"]
+
+    # 1. Legacy/malformed doc without test_cases array (sample_input/sample_output + list constraints)
+    legacy_res = db.coding_problems.insert_one(
+        {
+            "title": "Legacy Sum Pairs",
+            "description": "Read two integers and print their sum.",
+            "topic": "Arrays",
+            "difficulty": "easy",
+            "constraints": ["1 <= a, b <= 100", "Time: 1s"],
+            "sample_input": "2 3\n\nor\n\n7 8",
+            "sample_output": "5\n\nor\n\n15",
+            "supported_languages": ["python", "java"],
+            "starter_code": {"python": "# write here", "java": "#include <iostream>\nint main(){return 0;}"},
+        }
+    )
+    legacy_id = str(legacy_res.inserted_id)
+
+    list_res = c.get("/api/v1/coding/problems", headers=ctx["student"])
+    assert list_res.status_code == 200
+    legacy_item = next(p for p in list_res.get_json()["data"]["problems"] if p["id"] == legacy_id)
+    assert legacy_item["difficulty"] == "Easy"
+    assert isinstance(legacy_item["constraints"], str)
+    assert len(legacy_item["test_cases"]) == 2
+    assert "class " in legacy_item["starter_code"]["java"]
+
+    run_legacy = c.post(
+        f"/api/v1/coding/problems/{legacy_id}/run",
+        json={"language": "python", "code": "a, b = map(int, input().split())\nprint(a + b)"},
+        headers=ctx["student"],
+    )
+    assert run_legacy.status_code == 200
+    assert run_legacy.get_json()["data"]["run"]["passed_all"] is True
+
+    # 2. Admin edits a problem with multi visible + hidden cases & checks visibility split
+    upd = c.put(
+        f"/api/v1/admin/coding-problems/{legacy_id}",
+        json={
+            "title": "Legacy Sum Pairs Updated",
+            "difficulty": "Medium",
+            "marks": 50,
+            "supported_languages": ["python", "javascript"],
+            "test_cases": [
+                {"input": "2 3", "expected_output": "5", "is_hidden": False},
+                {"input": "10 20", "expected_output": "30", "is_hidden": True},
+            ],
+        },
+        headers=ctx["admin"],
+    )
+    assert upd.status_code == 200
+    upd_doc = upd.get_json()["data"]["problem"]
+    assert upd_doc["marks"] == 50
+    assert len(upd_doc["test_cases"]) == 2
+    assert upd_doc["hidden_cases_count"] == 1
+
+    stu_view = c.get("/api/v1/coding/problems", headers=ctx["student"]).get_json()["data"]["problems"]
+    stu_item = next(p for p in stu_view if p["id"] == legacy_id)
+    assert len(stu_item["test_cases"]) == 1
+    assert stu_item["hidden_cases_count"] == 1
+
+    # 3. SQL terminal handles trailing comments and quoted semicolons safely
+    sql_res = c.post(
+        "/api/v1/coding/sql-terminal",
+        json={"query": "SELECT 'a;b' AS col; -- trailing comment"},
+        headers=ctx["student"],
+    )
+    assert sql_res.status_code == 200
+    sql_data = sql_res.get_json()["data"]
+    assert sql_data["ok"] is True
+    assert sql_data["rows"] == [["a;b"]]

@@ -1099,6 +1099,8 @@ export function CourseDetailPage() {
                   </Link>
                 )}
                 {currentGroup.moduleLabs &&
+                  enrollment &&
+                  currentGroup.checkpointStatus?.unlocked &&
                   currentGroup.moduleLabs.map((mLab) => (
                     <Link
                       key={mLab.id}

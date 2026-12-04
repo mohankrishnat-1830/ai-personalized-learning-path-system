@@ -27,6 +27,176 @@ coding_bp = Blueprint("coding", __name__)
 
 SUPPORTED_LANGUAGES = ("c", "cpp", "java", "javascript", "python", "react", "sql")
 
+DEFAULT_STARTER_CODE: dict[str, str] = {
+    "c": "#include <stdio.h>\nint main(void) {\n    return 0;\n}\n",
+    "cpp": "#include <iostream>\nusing namespace std;\nint main() {\n    return 0;\n}\n",
+    "java": "import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}\n",
+    "javascript": "const fs = require('fs');\nconst input = fs.readFileSync(0, 'utf8').trim();\n",
+    "python": "import sys\n# Read from sys.stdin.read()\n",
+    "react": "export default function App({ input }) {\n  return <div className=\"output\">{input}</div>;\n}\n",
+    "sql": "-- Write a standard SQL SELECT query\nSELECT name, department FROM students ORDER BY id;\n",
+}
+
+
+def _safe_int(value, default: int = 100) -> int:
+    try:
+        if value is None or value == "":
+            return default
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_difficulty(value: object) -> str:
+    raw = str(value or "Medium").strip()
+    low = raw.lower()
+    if low == "easy":
+        return "Easy"
+    if low in ("medium", "moderate"):
+        return "Medium"
+    if low in ("hard", "advanced"):
+        return "Hard"
+    return raw[:30] or "Medium"
+
+
+def _normalize_constraints(value: object) -> str:
+    if isinstance(value, list):
+        parts = [str(item).strip() for item in value if str(item).strip()]
+        return "; ".join(parts) if parts else "Time limit: 3s"
+    text = str(value or "").strip()
+    return text or "Time limit: 3s"
+
+
+def _synthesize_cases_from_samples(doc: dict) -> list[dict]:
+    """Build test cases cleanly when legacy documents provide sample_input/sample_output instead of test_cases."""
+    raw_in = str(doc.get("sample_input") or doc.get("input") or "").strip()
+    raw_out = str(doc.get("sample_output") or doc.get("expected_output") or "").strip()
+    if not raw_in and not raw_out:
+        return []
+    in_parts = [p.strip() for p in re.split(r"\n\s*or\s*\n", raw_in, flags=re.IGNORECASE) if p.strip()] if raw_in else [""]
+    out_parts = [p.strip() for p in re.split(r"\n\s*or\s*\n", raw_out, flags=re.IGNORECASE) if p.strip()] if raw_out else [""]
+    count = max(len(in_parts), len(out_parts))
+    cases: list[dict] = []
+    for idx in range(count):
+        inp = in_parts[idx] if idx < len(in_parts) else in_parts[-1]
+        exp = out_parts[idx] if idx < len(out_parts) else out_parts[-1]
+        cases.append({"input": inp, "expected_output": exp, "is_hidden": False})
+    return cases
+
+
+def _normalize_test_cases(doc: dict) -> list[dict]:
+    raw_cases = doc.get("test_cases")
+    if not isinstance(raw_cases, list) or not raw_cases:
+        return _synthesize_cases_from_samples(doc)
+    clean: list[dict] = []
+    for tc in raw_cases:
+        if not isinstance(tc, dict):
+            continue
+        item = {
+            "input": str(tc.get("input", "")),
+            "expected_output": str(tc.get("expected_output", "")),
+            "is_hidden": bool(tc.get("is_hidden", False)),
+        }
+        if tc.get("setup_sql"):
+            item["setup_sql"] = str(tc.get("setup_sql"))
+        clean.append(item)
+    return clean or _synthesize_cases_from_samples(doc)
+
+
+def normalize_coding_problem_doc(doc: dict, *, hide_hidden_cases: bool = False) -> dict:
+    """Serialize and sanitize a coding_problems document so legacy and custom docs work reliably."""
+    s = serialize_doc(doc)
+    if "_id" in s and "id" not in s:
+        s["id"] = str(s["_id"])
+    elif "id" in s and "_id" not in s:
+        s["_id"] = str(s["id"])
+
+    raw_langs = s.get("supported_languages")
+    langs = (
+        [str(l).strip().lower() for l in raw_langs if str(l).strip().lower() in SUPPORTED_LANGUAGES]
+        if isinstance(raw_langs, list)
+        else []
+    )
+    raw_mode = str(s.get("problem_mode") or "").strip().lower()
+    if raw_mode not in ("code", "sql"):
+        raw_mode = "sql" if langs == ["sql"] else "code"
+    if not langs:
+        langs = ["sql"] if raw_mode == "sql" else ["python", "javascript"]
+
+    s["problem_mode"] = raw_mode
+    s["supported_languages"] = langs
+    s["difficulty"] = _normalize_difficulty(s.get("difficulty"))
+    s["constraints"] = _normalize_constraints(s.get("constraints"))
+    s["marks"] = max(10, min(500, _safe_int(s.get("marks"), 100)))
+
+    all_cases = _normalize_test_cases(doc)
+    s["total_cases"] = len(all_cases)
+    s["hidden_cases_count"] = sum(1 for tc in all_cases if tc.get("is_hidden"))
+    if hide_hidden_cases:
+        visible = [tc for tc in all_cases if not tc.get("is_hidden")]
+        s["test_cases"] = visible if visible else all_cases[:1]
+    else:
+        s["test_cases"] = all_cases
+
+    raw_starter = s.get("starter_code") if isinstance(s.get("starter_code"), dict) else {}
+    normalized_starter: dict[str, str] = {}
+    for lang in SUPPORTED_LANGUAGES:
+        snippet = raw_starter.get(lang)
+        if lang == "java" and isinstance(snippet, str) and "#include" in snippet and "class " not in snippet:
+            snippet = DEFAULT_STARTER_CODE["java"]
+        if isinstance(snippet, str) and snippet.strip():
+            normalized_starter[lang] = snippet
+        elif lang in langs:
+            normalized_starter[lang] = DEFAULT_STARTER_CODE[lang]
+    s["starter_code"] = normalized_starter
+
+    if raw_mode == "sql":
+        if not str(s.get("sql_schema") or "").strip():
+            s["sql_schema"] = DEFAULT_SQL_SCHEMA
+        if not str(s.get("sql_seed") or "").strip():
+            s["sql_seed"] = DEFAULT_SQL_SEED
+
+    return s
+
+
+def _split_sql_statements(query: str) -> list[str]:
+    """Split SQL statements on semicolons outside single-quoted strings and ignore pure comments."""
+    statements: list[str] = []
+    buf: list[str] = []
+    in_single_quote = False
+    i = 0
+    n = len(query)
+    while i < n:
+        ch = query[i]
+        if ch == "'" and (i + 1 < n and query[i + 1] == "'" and in_single_quote):
+            buf.append("''")
+            i += 2
+            continue
+        if ch == "'":
+            in_single_quote = not in_single_quote
+            buf.append(ch)
+        elif ch == ";" and not in_single_quote:
+            stmt = "".join(buf).strip()
+            if stmt:
+                statements.append(stmt)
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        statements.append(tail)
+
+    cleaned: list[str] = []
+    for stmt in statements:
+        non_comment_lines = [
+            ln for ln in stmt.splitlines()
+            if ln.strip() and not ln.strip().startswith("--")
+        ]
+        if non_comment_lines:
+            cleaned.append(stmt)
+    return cleaned
+
 DEFAULT_SQL_SCHEMA = """
 CREATE TABLE students (
     id INTEGER PRIMARY KEY,
@@ -743,7 +913,7 @@ def _execute_sql_case(code: str, schema_sql: str, seed_sql: str, setup_sql: str 
         if setup_sql.strip():
             cur.executescript(setup_sql)
 
-        statements = [s.strip() for s in query.split(";") if s.strip()]
+        statements = _split_sql_statements(query)
         rows = []
         cols = []
         for stmt in statements:
@@ -791,8 +961,10 @@ def _execute_code_case(language: str, code: str, stdin_data: str, problem: dict 
         javac_bin = shutil.which("javac")
         java_bin = shutil.which("java")
         if javac_bin and java_bin:
+            cls_match = re.search(r"\bpublic\s+class\s+([A-Za-z_]\w*)", code)
+            main_class = cls_match.group(1) if cls_match else "Main"
             with tempfile.TemporaryDirectory(prefix="cognify_java_") as tmp:
-                src_path = os.path.join(tmp, "Main.java")
+                src_path = os.path.join(tmp, f"{main_class}.java")
                 with open(src_path, "w", encoding="utf-8") as fh:
                     fh.write(code)
                 comp = subprocess.run([javac_bin, src_path], capture_output=True, text=True, timeout=6, env=env)
@@ -805,7 +977,7 @@ def _execute_code_case(language: str, code: str, stdin_data: str, problem: dict 
                     }
                 try:
                     proc = subprocess.run(
-                        [java_bin, "-cp", tmp, "Main"],
+                        [java_bin, "-cp", tmp, main_class],
                         input=stdin_data,
                         capture_output=True,
                         text=True,
@@ -1072,11 +1244,10 @@ def list_coding_problems():
         for t in db.topics.find({}, {"title": 1, "course_id": 1, "module_id": 1, "order": 1})
     }
 
+    is_student = g.current_user.get("role") == "student"
     problems = []
     for doc in db.coding_problems.find(query).sort("created_at", DESCENDING):
-        s = serialize_doc(doc)
-        if g.current_user.get("role") == "student":
-            s["test_cases"] = [tc for tc in s.get("test_cases", []) if not tc.get("is_hidden")]
+        s = normalize_coding_problem_doc(doc, hide_hidden_cases=is_student)
         tid_str = str(s.get("topic_id") or "")
         topic_meta = topics_by_id.get(tid_str)
         mid_str = str(s.get("module_id") or "") or (topic_meta["module_id"] if topic_meta else "")
@@ -1192,7 +1363,7 @@ def run_sql_terminal():
             conn.close()
             return error_response("Restricted SQLite directive blocked in sandbox.", status=400, code="FORBIDDEN_SQL")
 
-        statements = [s.strip() for s in query.split(";") if s.strip()]
+        statements = _split_sql_statements(query)
         columns: list[str] = []
         rows: list[list] = []
         affected = 0
@@ -1235,6 +1406,7 @@ def run_sql_terminal():
 
 def _validate_and_evaluate_problem(problem: dict, language: str, code: str, *, visible_only: bool = False):
     """Run code or SQL against either sample visible test cases (/run) or full suite (/submit)."""
+    normalized = normalize_coding_problem_doc(problem, hide_hidden_cases=False)
     if language not in SUPPORTED_LANGUAGES:
         return None, error_response(
             f"Language must be one of: {', '.join(SUPPORTED_LANGUAGES)}.",
@@ -1242,7 +1414,7 @@ def _validate_and_evaluate_problem(problem: dict, language: str, code: str, *, v
             code="VALIDATION_ERROR",
         )
 
-    allowed_langs = problem.get("supported_languages")
+    allowed_langs = normalized.get("supported_languages")
     if isinstance(allowed_langs, list) and allowed_langs and language not in allowed_langs:
         return None, error_response(
             f"This challenge supports: {', '.join(allowed_langs)}.",
@@ -1251,11 +1423,11 @@ def _validate_and_evaluate_problem(problem: dict, language: str, code: str, *, v
         )
 
     if len(code) < 5:
-        return None, error_response("Code submission cannot be empty.", status=400, code="VALIDATION_ERROR")
+        return None, error_response("Code submission is too short (minimum 5 characters).", status=400, code="VALIDATION_ERROR")
     if len(code) > 25000:
         return None, error_response("Code exceeds maximum length (25 KB).", status=400, code="VALIDATION_ERROR")
 
-    all_cases = problem.get("test_cases", [])
+    all_cases = normalized.get("test_cases", [])
     if not all_cases:
         return None, error_response("No test cases configured for this problem.", status=400, code="NO_TEST_CASES")
 
@@ -1391,7 +1563,7 @@ def submit_coding_solution(problem_id: str):
     pass_percentage = evaluated["pass_percentage"]
     passed_all = evaluated["passed_all"]
     total_runtime = evaluated["runtime_ms"]
-    total_marks = max(10, int(problem.get("marks", 100) or 100))
+    total_marks = max(10, min(500, _safe_int(problem.get("marks"), 100)))
     marks_obtained = round((passed_count / total_cases) * total_marks, 1)
 
     ref_solutions = problem.get("reference_solution") or problem.get("starter_code") or {}
@@ -1547,14 +1719,14 @@ def admin_create_coding_problem():
     title = str(body.get("title", "")).strip()
     description = str(body.get("description", "")).strip()
     topic = str(body.get("topic", "Algorithms")).strip()
-    difficulty = str(body.get("difficulty", "Medium")).strip()
+    difficulty = _normalize_difficulty(body.get("difficulty", "Medium"))
     problem_mode = str(body.get("problem_mode", "code")).strip().lower()
     if problem_mode not in ("code", "sql"):
         problem_mode = "code"
 
     test_cases = body.get("test_cases", [])
     if len(title) < 3 or len(description) < 10:
-        return error_response("Problem title and description are required.", status=400, code="VALIDATION_ERROR")
+        return error_response("Problem title and description are required (description min 10 chars).", status=400, code="VALIDATION_ERROR")
     if not isinstance(test_cases, list) or len(test_cases) < 1:
         return error_response("At least one test case is required.", status=400, code="VALIDATION_ERROR")
 
@@ -1564,8 +1736,11 @@ def admin_create_coding_problem():
             "expected_output": str(tc.get("expected_output", "")),
             "is_hidden": bool(tc.get("is_hidden", False)),
         }
-        for tc in test_cases[:10]
+        for tc in test_cases[:15]
+        if isinstance(tc, dict)
     ]
+    if not clean_cases:
+        return error_response("At least one valid test case is required.", status=400, code="VALIDATION_ERROR")
 
     db = get_db()
     course_oid = parse_object_id(str(body.get("course_id", ""))) if body.get("course_id") else None
@@ -1577,31 +1752,31 @@ def admin_create_coding_problem():
     if topic_doc and not module_oid and topic_doc.get("module_id"):
         module_oid = topic_doc.get("module_id")
         module_doc = db.modules.find_one({"_id": module_oid})
+    if topic_doc and not course_oid and topic_doc.get("course_id"):
+        course_oid = topic_doc.get("course_id")
+        course_doc = db.courses.find_one({"_id": course_oid})
     raw_scope = str(body.get("scope", "")).strip().lower()
     scope = "module" if (raw_scope == "module" or (module_oid and not topic_oid)) else "topic"
 
-    raw_starter = body.get("starter_code") or {}
-    default_starters = {
-        "c": "#include <stdio.h>\nint main(void) {\n    return 0;\n}\n",
-        "cpp": "#include <iostream>\nusing namespace std;\nint main() {\n    return 0;\n}\n",
-        "java": "import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}\n",
-        "javascript": "const fs = require('fs');\nconst input = fs.readFileSync(0, 'utf8').trim();\n",
-        "python": "import sys\n# Read from sys.stdin.read()\n",
-        "react": "export default function App({ input }) {\n  return <div className=\"output\">{input}</div>;\n}\n",
-        "sql": "-- Write a standard SQL SELECT query\nSELECT name, department FROM students ORDER BY id;\n",
-    }
+    raw_starter = body.get("starter_code") if isinstance(body.get("starter_code"), dict) else {}
     starter_code = {
-        lang: str(raw_starter.get(lang) or default_starters[lang])
+        lang: str(raw_starter.get(lang) or DEFAULT_STARTER_CODE[lang])
         for lang in SUPPORTED_LANGUAGES
     }
 
     supported_langs = body.get("supported_languages")
-    if not isinstance(supported_langs, list) or not supported_langs:
-        supported_langs = ["sql"] if problem_mode == "sql" else ["c", "cpp", "java", "javascript", "python", "react"]
+    if problem_mode == "sql":
+        supported_langs = ["sql"]
+    elif not isinstance(supported_langs, list) or not supported_langs:
+        supported_langs = ["c", "cpp", "java", "javascript", "python", "react"]
     else:
-        supported_langs = [str(l).lower() for l in supported_langs if str(l).lower() in SUPPORTED_LANGUAGES]
+        supported_langs = [
+            str(l).strip().lower()
+            for l in supported_langs
+            if str(l).strip().lower() in SUPPORTED_LANGUAGES and str(l).strip().lower() != "sql"
+        ]
         if not supported_langs:
-            supported_langs = ["sql"] if problem_mode == "sql" else ["python", "javascript"]
+            supported_langs = ["python", "javascript"]
 
     manager_id = str(body.get("managed_by") or g.current_user["id"]).strip()
     manager_oid = parse_object_id(manager_id)
@@ -1609,12 +1784,14 @@ def admin_create_coding_problem():
     manager_name = (manager_doc or {}).get("full_name") or g.current_user.get("full_name")
     manager_email = (manager_doc or {}).get("email") or g.current_user.get("email")
 
+    raw_schema = str(body.get("sql_schema") or "").strip()
+    raw_seed = str(body.get("sql_seed") or "").strip()
     now = utc_now()
     doc = {
         "title": title[:140],
         "description": description[:2000],
         "topic": topic[:80],
-        "difficulty": difficulty[:30],
+        "difficulty": difficulty,
         "problem_mode": problem_mode,
         "scope": scope,
         "course_id": course_oid,
@@ -1624,10 +1801,10 @@ def admin_create_coding_problem():
         "topic_id": topic_oid,
         "topic_title": (topic_doc or {}).get("title", ""),
         "supported_languages": supported_langs,
-        "sql_schema": str(body.get("sql_schema", DEFAULT_SQL_SCHEMA if problem_mode == "sql" else "")).strip()[:4000],
-        "sql_seed": str(body.get("sql_seed", DEFAULT_SQL_SEED if problem_mode == "sql" else "")).strip()[:6000],
-        "constraints": str(body.get("constraints", "Time limit: 3s")).strip()[:400],
-        "marks": max(10, min(500, int(body.get("marks", 100) or 100))),
+        "sql_schema": (raw_schema or DEFAULT_SQL_SCHEMA)[:4000] if problem_mode == "sql" else "",
+        "sql_seed": (raw_seed or DEFAULT_SQL_SEED)[:6000] if problem_mode == "sql" else "",
+        "constraints": _normalize_constraints(body.get("constraints"))[:400],
+        "marks": max(10, min(500, _safe_int(body.get("marks"), 100))),
         "starter_code": starter_code,
         "reference_solution": body.get("reference_solution") or starter_code,
         "solution_explanation": str(body.get("solution_explanation", "")).strip()[:2000],
@@ -1656,7 +1833,7 @@ def admin_create_coding_problem():
         details={"title": title, "problem_mode": problem_mode, "managed_by": doc["manager_email"]},
         ip_address=request.remote_addr,
     )
-    return success_response(data={"problem": serialize_doc(doc)}, message="Coding problem created.", status=201)
+    return success_response(data={"problem": normalize_coding_problem_doc(doc, hide_hidden_cases=False)}, message="Coding problem created.", status=201)
 
 
 @coding_bp.put("/admin/coding-problems/<problem_id>")
@@ -1677,43 +1854,107 @@ def admin_update_coding_problem(problem_id: str):
     updates: dict = {"updated_at": utc_now()}
     if "title" in body:
         t = str(body["title"]).strip()
-        if len(t) >= 3:
-            updates["title"] = t[:140]
+        if len(t) < 3:
+            return error_response("Problem title must be at least 3 characters.", status=400, code="VALIDATION_ERROR")
+        updates["title"] = t[:140]
     if "description" in body:
-        updates["description"] = str(body["description"]).strip()[:2000]
+        d = str(body["description"]).strip()
+        if len(d) < 10:
+            return error_response("Problem description must be at least 10 characters.", status=400, code="VALIDATION_ERROR")
+        updates["description"] = d[:2000]
     if "topic" in body:
         updates["topic"] = str(body["topic"]).strip()[:80]
     if "difficulty" in body:
-        updates["difficulty"] = str(body["difficulty"]).strip()[:30]
+        updates["difficulty"] = _normalize_difficulty(body["difficulty"])
+
+    next_mode = str(body.get("problem_mode") or existing.get("problem_mode") or "code").strip().lower()
+    if next_mode not in ("code", "sql"):
+        next_mode = "code"
+    if "problem_mode" in body:
+        updates["problem_mode"] = next_mode
+
+    if "course_id" in body:
+        coid = parse_object_id(str(body.get("course_id") or "")) if body.get("course_id") else None
+        cdoc = db.courses.find_one({"_id": coid}) if coid else None
+        updates["course_id"] = coid
+        updates["course_title"] = (cdoc or {}).get("title", "")
+    if "module_id" in body:
+        moid = parse_object_id(str(body.get("module_id") or "")) if body.get("module_id") else None
+        mod_doc = db.modules.find_one({"_id": moid}) if moid else None
+        updates["module_id"] = moid
+        updates["module_title"] = (mod_doc or {}).get("title", "")
+    if "topic_id" in body:
+        toid = parse_object_id(str(body.get("topic_id") or "")) if body.get("topic_id") else None
+        tdoc = db.topics.find_one({"_id": toid}) if toid else None
+        updates["topic_id"] = toid
+        updates["topic_title"] = (tdoc or {}).get("title", "")
+        if tdoc and "module_id" not in body and tdoc.get("module_id"):
+            moid = tdoc.get("module_id")
+            mod_doc = db.modules.find_one({"_id": moid})
+            updates["module_id"] = moid
+            updates["module_title"] = (mod_doc or {}).get("title", "")
     if "scope" in body and body["scope"] in ("topic", "module"):
         updates["scope"] = body["scope"]
-    if "module_id" in body:
-        moid = parse_object_id(str(body.get("module_id") or ""))
-        updates["module_id"] = moid
-        if moid:
-            mod_doc = db.modules.find_one({"_id": moid})
-            updates["module_title"] = (mod_doc or {}).get("title", "")
+
+    if "supported_languages" in body or "problem_mode" in body:
+        raw_langs = body.get("supported_languages", existing.get("supported_languages"))
+        if next_mode == "sql":
+            updates["supported_languages"] = ["sql"]
+        elif isinstance(raw_langs, list):
+            langs = [str(l).strip().lower() for l in raw_langs if str(l).strip().lower() in SUPPORTED_LANGUAGES and str(l).strip().lower() != "sql"]
+            updates["supported_languages"] = langs or ["python", "javascript"]
+
+    if "sql_schema" in body:
+        schema_txt = str(body.get("sql_schema") or "").strip()
+        updates["sql_schema"] = (schema_txt or DEFAULT_SQL_SCHEMA)[:4000] if next_mode == "sql" else ""
+    elif next_mode == "sql" and not existing.get("sql_schema"):
+        updates["sql_schema"] = DEFAULT_SQL_SCHEMA
+
+    if "sql_seed" in body:
+        seed_txt = str(body.get("sql_seed") or "").strip()
+        updates["sql_seed"] = (seed_txt or DEFAULT_SQL_SEED)[:6000] if next_mode == "sql" else ""
+    elif next_mode == "sql" and not existing.get("sql_seed"):
+        updates["sql_seed"] = DEFAULT_SQL_SEED
+
     if "constraints" in body:
-        updates["constraints"] = str(body["constraints"]).strip()[:400]
+        updates["constraints"] = _normalize_constraints(body["constraints"])[:400]
     if "marks" in body:
-        updates["marks"] = max(10, min(500, int(body["marks"] or 100)))
+        updates["marks"] = max(10, min(500, _safe_int(body["marks"], 100)))
+    if "starter_code" in body and isinstance(body["starter_code"], dict):
+        merged_starter = dict(existing.get("starter_code") or {})
+        for lang in SUPPORTED_LANGUAGES:
+            if lang in body["starter_code"]:
+                val = str(body["starter_code"].get(lang) or "")
+                merged_starter[lang] = val if val.strip() else DEFAULT_STARTER_CODE[lang]
+            elif lang not in merged_starter:
+                merged_starter[lang] = DEFAULT_STARTER_CODE[lang]
+        updates["starter_code"] = merged_starter
     if "solution_explanation" in body:
         updates["solution_explanation"] = str(body["solution_explanation"]).strip()[:2000]
     if "reference_solution" in body and isinstance(body["reference_solution"], (dict, str)):
         updates["reference_solution"] = body["reference_solution"]
-    if "test_cases" in body and isinstance(body["test_cases"], list) and body["test_cases"]:
+    if "copyright_owner" in body:
+        updates["copyright_owner"] = str(body["copyright_owner"]).strip()[:140]
+    if "license_type" in body:
+        updates["license_type"] = str(body["license_type"]).strip()[:100]
+    if "originality_attested" in body:
+        updates["originality_attested"] = bool(body["originality_attested"])
+    if "test_cases" in body:
+        if not isinstance(body["test_cases"], list) or not body["test_cases"]:
+            return error_response("At least one test case is required.", status=400, code="VALIDATION_ERROR")
         updates["test_cases"] = [
             {
                 "input": str(tc.get("input", "")),
                 "expected_output": str(tc.get("expected_output", "")),
                 "is_hidden": bool(tc.get("is_hidden", False)),
             }
-            for tc in body["test_cases"][:10]
+            for tc in body["test_cases"][:15]
+            if isinstance(tc, dict)
         ]
 
     db.coding_problems.update_one({"_id": poid}, {"$set": updates})
     updated = db.coding_problems.find_one({"_id": poid})
-    return success_response(data={"problem": serialize_doc(updated)}, message="Coding problem updated.")
+    return success_response(data={"problem": normalize_coding_problem_doc(updated, hide_hidden_cases=False)}, message="Coding problem updated.")
 
 
 @coding_bp.patch("/admin/coding-problems/<problem_id>/manager")

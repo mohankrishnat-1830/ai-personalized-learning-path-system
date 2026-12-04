@@ -432,6 +432,10 @@ export interface CodingProblem {
   reference_solution?: Partial<Record<CodingLanguage, string>> | string;
   solution_explanation?: string;
   test_cases: CodingTestCase[];
+  total_cases?: number;
+  hidden_cases_count?: number;
+  input_format?: string;
+  output_format?: string;
   managed_by?: string;
   manager_name?: string;
   manager_email?: string;

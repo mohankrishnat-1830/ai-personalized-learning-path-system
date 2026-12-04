@@ -61,11 +61,11 @@ def get_course_detail_for_user(db: Database, course_id: str, user_oid: ObjectId)
             ]
         }
     )
+    from app.routes.coding_routes import normalize_coding_problem_doc
+
     coding_problems = []
     for cp in coding_cursor:
-        item = serialize_doc(cp)
-        item["id"] = item.pop("_id", "")
-        item["test_cases"] = [tc for tc in item.get("test_cases", []) if not tc.get("is_hidden")]
+        item = normalize_coding_problem_doc(cp, hide_hidden_cases=True)
         item.setdefault("scope", "module" if (item.get("module_id") and not item.get("topic_id")) else "topic")
         coding_problems.append(item)
     course["coding_labs_count"] = len(coding_problems)

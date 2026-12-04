@@ -96,21 +96,22 @@ export async function requestCodingHint(
   return res.data.data;
 }
 
-export async function createAdminCodingProblem(payload: {
+export interface AdminCodingProblemPayload {
   title: string;
   topic: string;
   difficulty: string;
   description: string;
   constraints?: string;
   marks?: number;
-  course_id?: string;
-  module_id?: string;
-  topic_id?: string;
+  course_id?: string | null;
+  module_id?: string | null;
+  topic_id?: string | null;
   scope?: 'topic' | 'module';
   problem_mode?: 'code' | 'sql';
   supported_languages?: CodingLanguage[];
   sql_schema?: string;
   sql_seed?: string;
+  starter_code?: Partial<Record<CodingLanguage, string>>;
   reference_solution?: Partial<Record<CodingLanguage, string>> | string;
   solution_explanation?: string;
   managed_by?: string;
@@ -118,8 +119,23 @@ export async function createAdminCodingProblem(payload: {
   license_type?: string;
   originality_attested?: boolean;
   test_cases: Array<{ input: string; expected_output: string; is_hidden: boolean }>;
-}): Promise<CodingProblem> {
+}
+
+export async function createAdminCodingProblem(
+  payload: AdminCodingProblemPayload,
+): Promise<CodingProblem> {
   const res = await apiClient.post<ApiResponse<{ problem: RawDoc }>>('/admin/coding-problems', payload);
+  return normalizeId(res.data.data.problem) as unknown as CodingProblem;
+}
+
+export async function updateAdminCodingProblem(
+  problemId: string,
+  payload: Partial<AdminCodingProblemPayload>,
+): Promise<CodingProblem> {
+  const res = await apiClient.put<ApiResponse<{ problem: RawDoc }>>(
+    `/admin/coding-problems/${problemId}`,
+    payload,
+  );
   return normalizeId(res.data.data.problem) as unknown as CodingProblem;
 }
 
