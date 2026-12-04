@@ -7,9 +7,9 @@ An enterprise-grade, database-driven educational & assessment platform built wit
 ## Key Platform Capabilities
 
 1. **Multi-Portal RBAC & Security**: Isolated Student and Staff/Admin portals (`student`, `content_manager`, `instructor`, `admin`, `super_admin`), `bcrypt` password hashing (cost 12), `HttpOnly` JWT cookies + Bearer headers, active device session management/revocation, HTTP security headers, and audit logging.
-2. **Coursera-Style Structured Curriculum & Sequential Mastery**: Course syllabus outline (`Modules -> Topics -> Lecture Videos (max 1.5x) -> Study Notes/PDFs -> Topic Quizzes -> Coding/SQL Labs -> Module Assessments`) plus a matching **A-to-Z Admin Curriculum Studio** with role-based course/quiz/lab ownership.
-3. **AI & ML Adaptive Engine (`/backend/app/ml/engine.py`)**: 10-feature supervised pipeline benchmarking `GradientBoostingRegressor`, `RandomForestRegressor`, and `RidgeRegression` via 5-fold Cross-Validation (`CV R2`, `MAE`, `RMSE`), calibrated `RandomForestClassifier` dropout risk stratification, `KMeans` behavioral clustering, What-If score gain projections, SM-2 spaced repetition revision scheduling, and Hybrid TF-IDF `(1,2)`-gram + Skill-Gap course recommendations.
-4. **Proctored Assessments & Student Portal Integrity**: Pre-assessment camera/mic & MediaPipe/OpenCV identity verification, `IsolationForest` behavioral anomaly scoring, and global Student Portal copy/cut/paste/context-menu/drag-drop restrictions across quizzes, coding labs, and study workspaces.
+2. **Coursera-Style Curriculum & Three-Panel Course Studio**: Difficulty-ordered course discovery (**Easy -> Medium -> Advanced**), 16:9 banner uploads, structured syllabus (`Modules -> Topics -> Activities -> Module Checkpoints -> 5-Stage Final Assessment Pipeline`), and a three-panel **Admin Course Builder** with drag-and-drop activity reordering and role-based ownership.
+3. **Dual AI & ML Personalization (`/backend/app/ml/`)**: 10-feature supervised pipeline (`v2.1-stacking-hybrid`) benchmarking `StackingRegressor (GBR+RF+HGBR -> Ridge)`, `GradientBoostingRegressor`, `HistGradientBoostingRegressor`, `RandomForestRegressor`, and `Ridge` via 5-fold Cross-Validation (`CV R2`, `MAE`, `RMSE`), `RandomForestClassifier` dropout risk, `KMeans` behavioral clustering, 4-signal Hybrid TF-IDF + KNN + Skill-Gap + ZPD course recommender, and a **9-Signal Content & Topic Recommender** (`content_recommender.py`).
+4. **Scoped Proctored Assessments & AI Integrity**: Pre-assessment camera/mic & `MediaPipe`/`OpenCV` identity verification, `IsolationForest` behavioral anomaly scoring, and proctoring-window lockdown (`copy`/`cut`/`paste`/tab/fullscreen + editor paste-burst detection) scoped exclusively to proctored quizzes, mock exams, coding labs, and voice AI interviews while allowing normal note-taking and code-copying across regular study views.
 5. **7-Language Coding Lab & SQL Terminal**: Isolated execution for Python, JavaScript, React JSX (`esbuild`), Java, C, C++, and in-memory SQLite3 database labs.
 6. **Legal & Privacy Compliance (DPDP / GDPR / FERPA)**: Consent-gated registration, proctoring privacy disclosures & appeal ledger, granular telemetry controls, JSON personal data archive export (`GET /api/v1/students/export-data`), and Right-to-Erasure anonymization (`DELETE /api/v1/students/account`).
 
@@ -80,8 +80,11 @@ pytest -q tests/
 
 ---
 
-## Documentation & Architecture Diagrams
+## Documentation, Architecture Diagrams & Project Deliverables
 
+- [Project Outcomes, Working Prototypes & Architecture Diagrams](./documentation/PROJECT_OUTCOMES_AND_DELIVERABLES.md) — Functional prototype inventory, Mermaid architecture & progression diagrams, and GitHub publishing checklist
+- [Draft Research Paper](./documentation/RESEARCH_PAPER_DRAFT.md) — Academic manuscript detailing system methodology, stacking ensemble, hybrid/9-signal recommenders, and multimodal proctoring
+- [Patent & Copyright Filing Progress Dossier](./documentation/PATENT_AND_COPYRIGHT_FILING_DOSSIER.md) — Intellectual property novelty matrix, filing tracker, and draft patent claims
 - [System Architecture & Diagrams Guide](./documentation/SYSTEM_ARCHITECTURE_GUIDE.md) — End-to-end architecture, RBAC sequence, YouTube watch monitoring, AI interview state lifecycle, ML pipeline, ER diagram, and deployment topology
 - [Detailed Project Architecture](./documentation/PROJECT_ARCHITECTURE.md)
 - [Copyright & Licensing](./documentation/COPYRIGHT_AND_LICENSE.md)
