@@ -144,6 +144,88 @@ export function resolveCourseBannerStyle(bannerTheme?: string | null, difficulty
   return COURSE_BANNER_THEMES.find((b) => b.difficultyDefault === level) || COURSE_BANNER_THEMES[1];
 }
 
+export type DifficultyTier = 'easy' | 'medium' | 'advanced';
+
+export function normalizeDifficultyTier(raw?: string | null): DifficultyTier {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'easy' || val === 'beginner') return 'easy';
+  if (val === 'advanced' || val === 'hard') return 'advanced';
+  return 'medium';
+}
+
+export function getDifficultyDisplayLabel(raw?: string | null): 'Easy' | 'Medium' | 'Advanced' {
+  const tier = normalizeDifficultyTier(raw);
+  if (tier === 'easy') return 'Easy';
+  if (tier === 'advanced') return 'Advanced';
+  return 'Medium';
+}
+
+export function getDifficultyBadgeMeta(raw?: string | null): {
+  tier: DifficultyTier;
+  label: 'Easy' | 'Medium' | 'Advanced';
+  badgeClass: string;
+  dotColor: string;
+} {
+  const tier = normalizeDifficultyTier(raw);
+  if (tier === 'easy') {
+    return { tier, label: 'Easy', badgeClass: 'diff-badge--easy', dotColor: '#10b981' };
+  }
+  if (tier === 'advanced') {
+    return { tier, label: 'Advanced', badgeClass: 'diff-badge--advanced', dotColor: '#8b5cf6' };
+  }
+  return { tier, label: 'Medium', badgeClass: 'diff-badge--medium', dotColor: '#f59e0b' };
+}
+
+export function groupCoursesByDifficulty(courses: Course[]): Array<{
+  tier: DifficultyTier;
+  heading: string;
+  description: string;
+  badgeClass: string;
+  dotColor: string;
+  courses: Course[];
+}> {
+  const sortTier = (list: Course[]) =>
+    [...list].sort((a, b) => {
+      const oa = typeof a.display_order === 'number' ? a.display_order : 9999;
+      const ob = typeof b.display_order === 'number' ? b.display_order : 9999;
+      if (oa !== ob) return oa - ob;
+      return (a.title || '').localeCompare(b.title || '');
+    });
+
+  return [
+    {
+      tier: 'easy',
+      heading: 'EASY COURSES',
+      description: 'Foundational tracks introducing core syntax, intuition, and guided hands-on labs.',
+      badgeClass: 'diff-badge--easy',
+      dotColor: '#10b981',
+      courses: sortTier(courses.filter((c) => normalizeDifficultyTier(c.difficulty) === 'easy')),
+    },
+    {
+      tier: 'medium',
+      heading: 'MEDIUM COURSES',
+      description: 'Applied engineering curricula covering problem solving, system modeling, and real-world workflows.',
+      badgeClass: 'diff-badge--medium',
+      dotColor: '#f59e0b',
+      courses: sortTier(courses.filter((c) => normalizeDifficultyTier(c.difficulty) === 'medium')),
+    },
+    {
+      tier: 'advanced',
+      heading: 'ADVANCED COURSES',
+      description: 'Mastery-level architecture, optimization, and capstone assessments for industry readiness.',
+      badgeClass: 'diff-badge--advanced',
+      dotColor: '#8b5cf6',
+      courses: sortTier(courses.filter((c) => normalizeDifficultyTier(c.difficulty) === 'advanced')),
+    },
+  ];
+}
+
+export function getYouTubeThumbnailUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const id = extractYouTubeVideoId(rawUrl);
+  return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
+}
+
 export function groupAndSortCoursesBySubject(
   courses: Course[],
 ): Array<{ subject: string; courses: Course[] }> {

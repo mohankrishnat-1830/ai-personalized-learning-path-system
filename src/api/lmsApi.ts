@@ -5,6 +5,8 @@ import type {
   CourseCategory,
   CourseDetailData,
   CourseModule,
+  FinalAssessmentConfig,
+  ModuleCheckpointConfig,
   NotificationsData,
   ProgressHistoryItem,
   Quiz,
@@ -13,6 +15,7 @@ import type {
   QuizSubmissionResult,
   ResourceItem,
   Topic,
+  TopicActivity,
   TopicPerformanceItem,
 } from '../types/lms';
 
@@ -210,10 +213,18 @@ export async function updateAdminCourse(
     category: string;
     difficulty: string;
     banner_theme: string;
+    short_description: string;
     description: string;
     duration_hours: number;
     skills: string[];
+    learning_objectives: string[];
+    prerequisites: string[];
+    final_assessment_config: FinalAssessmentConfig;
+    banner_url: string;
     cover_image_url: string;
+    thumbnail_url: string;
+    display_order: number;
+    status: 'published' | 'draft';
     is_published: boolean;
     managed_by: string;
     copyright_owner: string;
@@ -226,6 +237,90 @@ export async function updateAdminCourse(
     payload,
   );
   return normalizeId(res.data.data.course) as unknown as Course;
+}
+
+export async function uploadCourseMedia(
+  file: File,
+  kind: 'banner' | 'thumbnail' = 'banner',
+): Promise<{ url: string; kind: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('kind', kind);
+  const res = await apiClient.post<ApiResponse<{ url: string; kind: string }>>(
+    '/admin/courses/upload-media',
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  );
+  return res.data.data;
+}
+
+export async function uploadCourseBanner(
+  courseId: string,
+  file: File,
+  kind: 'banner' | 'thumbnail' = 'banner',
+): Promise<{ url: string; kind: string; course: Course }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('kind', kind);
+  const res = await apiClient.post<ApiResponse<{ url: string; kind: string; course: RawDoc }>>(
+    `/admin/courses/${courseId}/banner`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  );
+  return {
+    url: res.data.data.url,
+    kind: res.data.data.kind,
+    course: normalizeId(res.data.data.course) as unknown as Course,
+  };
+}
+
+export async function reorderAdminCourses(
+  orders: Array<{ course_id: string; display_order: number }>,
+): Promise<void> {
+  await apiClient.patch('/admin/courses/reorder', { orders });
+}
+
+export async function submitCourseFeedback(
+  courseId: string,
+  payload: { rating: number; comment?: string },
+): Promise<{ rating: number | null; rating_count: number; my_rating: number }> {
+  const res = await apiClient.post<
+    ApiResponse<{ rating: number | null; rating_count: number; my_rating: number }>
+  >(`/courses/${courseId}/feedback`, payload);
+  return res.data.data;
+}
+
+export async function recordActivityProgress(payload: {
+  course_id: string;
+  topic_id: string;
+  activity_id: string;
+  status?: 'completed' | 'in_progress' | 'failed';
+  minutes_spent?: number;
+}): Promise<{
+  course_id: string;
+  topic_id: string;
+  activity_id: string;
+  activity_status: string;
+  completed_activity_ids: string[];
+  activity_status_map: Record<string, 'completed' | 'in_progress' | 'failed'>;
+  completed_topic_ids: string[];
+  completion_percentage: number;
+  status: string;
+}> {
+  const res = await apiClient.post<
+    ApiResponse<{
+      course_id: string;
+      topic_id: string;
+      activity_id: string;
+      activity_status: string;
+      completed_activity_ids: string[];
+      activity_status_map: Record<string, 'completed' | 'in_progress' | 'failed'>;
+      completed_topic_ids: string[];
+      completion_percentage: number;
+      status: string;
+    }>
+  >('/progress/activity-complete', payload);
+  return res.data.data;
 }
 
 export async function fetchAdminCourseEnrollments(courseId: string): Promise<
@@ -269,6 +364,8 @@ export async function createAdminModule(payload: {
   title: string;
   description: string;
   order?: number;
+  is_mandatory?: boolean;
+  checkpoint_config?: ModuleCheckpointConfig;
   is_published?: boolean;
 }): Promise<CourseModule> {
   const res = await apiClient.post<ApiResponse<{ module: RawDoc }>>('/admin/modules', payload);
@@ -277,7 +374,14 @@ export async function createAdminModule(payload: {
 
 export async function updateAdminModule(
   moduleId: string,
-  payload: Partial<{ title: string; description: string; order: number; is_published: boolean }>,
+  payload: Partial<{
+    title: string;
+    description: string;
+    order: number;
+    is_mandatory: boolean;
+    checkpoint_config: ModuleCheckpointConfig;
+    is_published: boolean;
+  }>,
 ): Promise<CourseModule> {
   const res = await apiClient.put<ApiResponse<{ module: RawDoc }>>(`/admin/modules/${moduleId}`, payload);
   return normalizeId(res.data.data.module) as unknown as CourseModule;
@@ -335,6 +439,8 @@ export async function createAdminTopic(payload: {
   difficulty: string;
   estimated_minutes: number;
   order?: number;
+  is_mandatory?: boolean;
+  activities?: TopicActivity[];
   managed_by?: string;
   copyright_owner?: string;
   license_type?: string;
@@ -355,9 +461,23 @@ export async function updateAdminTopic(
     difficulty: string;
     estimated_minutes: number;
     order: number;
+    is_mandatory: boolean;
+    activities: TopicActivity[];
   }>,
 ): Promise<Topic> {
   const res = await apiClient.put<ApiResponse<{ topic: RawDoc }>>(`/admin/topics/${topicId}`, payload);
+  return normalizeId(res.data.data.topic) as unknown as Topic;
+}
+
+export async function reorderAdminTopics(topicIds: string[]): Promise<void> {
+  await apiClient.patch('/admin/topics/reorder', { topic_ids: topicIds });
+}
+
+export async function reorderAdminTopicActivities(topicId: string, activityIds: string[]): Promise<Topic> {
+  const res = await apiClient.patch<ApiResponse<{ topic: RawDoc }>>(
+    `/admin/topics/${topicId}/activities/reorder`,
+    { activity_ids: activityIds },
+  );
   return normalizeId(res.data.data.topic) as unknown as Topic;
 }
 

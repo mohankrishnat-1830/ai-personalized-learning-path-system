@@ -166,13 +166,58 @@ export interface AdminAnalyticsData {
     coding_submissions: number;
     coding_pass_rate: number;
   };
+  course_summary?: {
+    total_courses: number;
+    published_courses: number;
+    draft_courses: number;
+    by_difficulty: {
+      easy: number;
+      medium: number;
+      advanced: number;
+    };
+    total_enrollments: number;
+    completed_enrollments: number;
+    completion_rate: number;
+  };
+  module_performance?: Array<{
+    module_id: string;
+    title: string;
+    course_title: string;
+    topics_count: number;
+    avg_quiz_accuracy: number;
+    attempts: number;
+    completion_rate: number;
+  }>;
+  topic_performance_breakdown?: Array<{
+    topic_id: string;
+    topic_title: string;
+    avg_accuracy: number;
+    attempts: number;
+    learners: number;
+  }>;
+  final_assessment_performance?: {
+    mock_quiz_attempts: number;
+    mock_quiz_avg_accuracy: number;
+    coding_attempts: number;
+    coding_pass_rate: number;
+    interview_sessions: number;
+    interview_completed: number;
+    interview_avg_score: number;
+    certificates_issued: number;
+  };
   course_breakdown: Array<{
     course_id: string;
     title: string;
     category: string;
     difficulty: string;
+    status?: string;
+    modules_count?: number;
+    topics_count?: number;
     enrollments: number;
     completed?: number;
+    completion_rate?: number;
+    avg_quiz_accuracy?: number;
+    coding_pass_rate?: number;
   }>;
   institutional_weak_topics: Array<{
     topic_title: string;
@@ -193,6 +238,168 @@ export interface AdminAnalyticsData {
     coding_labs: number;
     total: number;
   }>;
+}
+
+export interface RecommendedVideoItem {
+  id: string;
+  title: string;
+  thumbnail_url: string;
+  video_url: string;
+  embed_url: string;
+  course_id: string;
+  course_title: string;
+  module_title: string;
+  topic_id: string;
+  topic_title: string;
+  concept_explained: string;
+  duration_minutes: number;
+  difficulty: string;
+  recommended_timestamp: string;
+  reason: string;
+  expected_outcome: string;
+  recommended_next_activity: {
+    type: string;
+    title: string;
+    link: string;
+  };
+  priority_score: number;
+  mastery_level: string;
+}
+
+export interface ContentRecommendationsBundle {
+  student_profile: {
+    student_name: string;
+    enrolled_courses_count: number;
+    completed_topics_count: number;
+    total_topics_tracked: number;
+    quiz_attempts_count: number;
+    avg_quiz_accuracy: number | null;
+    total_incorrect_answers: number;
+    avg_coding_pass_rate: number | null;
+    avg_mock_accuracy: number | null;
+    avg_interview_score: number | null;
+    total_study_minutes: number;
+    avg_video_completion_pct: number;
+    reading_completed_count: number;
+    weak_concepts_count: number;
+    watched_without_mastery_count: number;
+    pending_prerequisites_count: number;
+    revision_items_count: number;
+  };
+  recommended_videos: RecommendedVideoItem[];
+  reading_materials: Array<{
+    id: string;
+    title: string;
+    type: string;
+    course_id: string;
+    course_title: string;
+    module_title: string;
+    topic_id: string;
+    topic_title: string;
+    excerpt: string;
+    estimated_minutes: number;
+    reading_completed: boolean;
+    reason: string;
+    link: string;
+  }>;
+  weak_concepts: Array<{
+    topic_id: string;
+    concept: string;
+    course_id: string;
+    course_title: string;
+    module_title: string;
+    quiz_accuracy: number | null;
+    coding_pass_rate: number | null;
+    incorrect_answers: number;
+    attempts: number;
+    video_completion_pct: number;
+    mastery_level: string;
+    watched_without_mastery: boolean;
+    reason: string;
+    recommended_action: string;
+    link: string;
+  }>;
+  recommended_topics: Array<{
+    topic_id: string;
+    title: string;
+    course_id: string;
+    course_title: string;
+    module_title: string;
+    difficulty: string;
+    mastery_level: string;
+    quiz_accuracy: number | null;
+    time_spent_minutes: number;
+    prerequisite_completed: boolean;
+    is_completed: boolean;
+    reason: string;
+    link: string;
+  }>;
+  practice_questions: Array<{
+    question_id: string;
+    prompt: string;
+    options: string[];
+    topic_id?: string | null;
+    topic_title: string;
+    course_id?: string | null;
+    course_title: string;
+    quiz_id?: string | null;
+    source: string;
+    reason: string;
+  }>;
+  recommended_quizzes: Array<{
+    quiz_id: string;
+    title: string;
+    course_id: string;
+    course_title: string;
+    topic_id?: string | null;
+    topic_title: string;
+    difficulty: string;
+    question_count: number;
+    passing_score: number;
+    last_accuracy: number | null;
+    reason: string;
+    link: string;
+  }>;
+  recommended_coding_labs: Array<{
+    problem_id: string;
+    title: string;
+    topic: string;
+    topic_id?: string | null;
+    course_id: string;
+    course_title: string;
+    difficulty: string;
+    problem_mode: string;
+    best_pass_rate: number | null;
+    attempts: number;
+    reason: string;
+    link: string;
+  }>;
+  revision_materials: Array<{
+    id: string;
+    topic_id?: string | null;
+    course_id?: string | null;
+    topic_title: string;
+    accuracy: number;
+    severity: string;
+    retention_pct?: number | null;
+    suggested_minutes: number;
+    recommended_date?: string | null;
+    rationale: string;
+    link: string;
+  }>;
+  additional_resources: Array<{
+    id: string;
+    title: string;
+    resource_type: string;
+    url: string;
+    course_id: string;
+    course_title: string;
+    topic_id?: string | null;
+    topic_title: string;
+    duration_minutes: number;
+    reason: string;
+  }>;
+  generated_at: string;
 }
 
 export interface CodingTestCase {

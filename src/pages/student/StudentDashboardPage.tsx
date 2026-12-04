@@ -31,11 +31,14 @@ import {
   ShieldCheck,
   Target,
   TrendingUp,
+  Sparkles,
 } from 'lucide-react';
 import { fetchStudentDashboard } from '../../api/dashboardApi';
 import { extractApiError } from '../../api/client';
 import type { StudentDashboardData } from '../../types/auth';
 import { formatDateTime, formatShortDate } from '../../utils/validation';
+import { getDifficultyBadgeMeta } from '../../utils/lms';
+import { CourseBanner } from '../../components/courses/CourseBanner';
 import './StudentDashboardPage.css';
 
 const DONUT_COLORS = ['#3b82f6', '#10b981', '#6366f1', '#f59e0b'];
@@ -227,6 +230,13 @@ export function StudentDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            to="/student/recommendations"
+            className="ui-btn-outline px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 ui-text-accent" />
+            <span>AI Recommendations</span>
+          </Link>
           <Link
             to="/student/explore-courses"
             className="gradient-accent-btn px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -464,42 +474,61 @@ export function StudentDashboardPage() {
 
           {visibleCourses.length > 0 ? (
             <div className="space-y-3">
-              {visibleCourses.map((course) => (
-                <div
-                  key={course.enrollment_id}
-                  className="surface-subtle rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Link
-                        to={`/student/courses/${course.course_id}`}
-                        className="text-sm font-semibold hover:underline truncate"
-                      >
-                        {course.title}
-                      </Link>
-                      <span className="font-mono-tabular text-xs font-bold shrink-0">
-                        {course.progress_percentage}%
-                      </span>
-                    </div>
-                    <div className="student-dash__progress-track w-full h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="student-dash__progress-fill h-full rounded-full"
-                        style={{ width: `${Math.min(100, Math.max(0, course.progress_percentage))}%` }}
+              {visibleCourses.map((course) => {
+                const diffMeta = getDifficultyBadgeMeta(course.difficulty);
+                return (
+                  <div
+                    key={course.enrollment_id}
+                    className="surface-subtle rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                  >
+                    <div className="w-full sm:w-32 shrink-0">
+                      <CourseBanner
+                        title={course.title}
+                        category={course.category}
+                        difficulty={course.difficulty}
+                        bannerUrl={course.banner_url || course.cover_image_url}
+                        thumbnailUrl={course.thumbnail_url}
+                        bannerTheme={course.banner_theme}
+                        variant="compact"
+                        showOverlayMeta={false}
                       />
                     </div>
-                    <div className="text-[11px] ui-text-muted">
-                      {course.category} · {course.difficulty} ·{' '}
-                      {course.status === 'completed' ? 'Completed' : 'In Progress'}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Link
+                          to={`/student/courses/${course.course_id}`}
+                          className="text-sm font-semibold hover:underline truncate"
+                        >
+                          {course.title}
+                        </Link>
+                        <span className="font-mono-tabular text-xs font-bold shrink-0">
+                          {course.progress_percentage}%
+                        </span>
+                      </div>
+                      <div className="student-dash__progress-track w-full h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="student-dash__progress-fill h-full rounded-full"
+                          style={{ width: `${Math.min(100, Math.max(0, course.progress_percentage))}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] ui-text-muted">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${diffMeta.badgeClass}`}>
+                          {diffMeta.label}
+                        </span>
+                        <span>{course.category}</span>
+                        <span>·</span>
+                        <span>{course.status === 'completed' ? 'Completed' : 'In Progress'}</span>
+                      </div>
                     </div>
+                    <Link
+                      to={`/student/courses/${course.course_id}?learn=1`}
+                      className="gradient-accent-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
+                    >
+                      {course.progress_percentage >= 100 ? 'Certificate & Review' : 'Continue'}
+                    </Link>
                   </div>
-                  <Link
-                    to={`/student/courses/${course.course_id}`}
-                    className="ui-btn-outline px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
-                  >
-                    {course.progress_percentage >= 100 ? 'Certificate & Review' : 'Continue'}
-                  </Link>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="py-8 text-center space-y-3">

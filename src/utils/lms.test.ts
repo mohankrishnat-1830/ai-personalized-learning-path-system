@@ -9,9 +9,13 @@ import {
   filterCourses,
   formatCountdown,
   formatDurationMinutes,
+  getDifficultyBadgeMeta,
+  getYouTubeThumbnailUrl,
   groupAndSortCoursesBySubject,
+  groupCoursesByDifficulty,
   isDirectVideoFile,
   normalizeCourseDifficulty,
+  normalizeDifficultyTier,
   resolveCourseBannerStyle,
   summarizeQuizNavigator,
   toEmbedVideoUrl,
@@ -239,4 +243,29 @@ test('groupAndSortCoursesBySubject groups by subject and orders Easy -> Moderate
     grouped[1].courses.map((c) => c.id),
     ['c1', 'c2', 'c3'],
   );
+});
+
+test('groupCoursesByDifficulty arranges strictly Easy -> Medium -> Advanced by display_order and maps badge colors', () => {
+  assert.equal(normalizeDifficultyTier('Beginner'), 'easy');
+  assert.equal(normalizeDifficultyTier('Intermediate'), 'medium');
+  assert.equal(normalizeDifficultyTier('Hard'), 'advanced');
+  assert.equal(getDifficultyBadgeMeta('Easy').badgeClass, 'diff-badge--easy');
+  assert.equal(getDifficultyBadgeMeta('Moderate').badgeClass, 'diff-badge--medium');
+  assert.equal(getDifficultyBadgeMeta('Advanced').badgeClass, 'diff-badge--advanced');
+  assert.equal(
+    getYouTubeThumbnailUrl('https://www.youtube.com/watch?v=oBt53YbR9Kk'),
+    'https://img.youtube.com/vi/oBt53YbR9Kk/hqdefault.jpg',
+  );
+
+  const sample: Course[] = [
+    { id: 'a1', title: 'Adv', slug: 'a', description: '', category: 'CS', difficulty: 'Advanced', instructor: 'X', display_order: 1, is_published: true, created_at: '' },
+    { id: 'e2', title: 'Easy 2', slug: 'e2', description: '', category: 'CS', difficulty: 'Easy', instructor: 'X', display_order: 2, is_published: true, created_at: '' },
+    { id: 'e1', title: 'Easy 1', slug: 'e1', description: '', category: 'CS', difficulty: 'Beginner', instructor: 'X', display_order: 1, is_published: true, created_at: '' },
+    { id: 'm1', title: 'Med 1', slug: 'm1', description: '', category: 'CS', difficulty: 'Moderate', instructor: 'X', display_order: 1, is_published: true, created_at: '' },
+  ];
+  const sections = groupCoursesByDifficulty(sample);
+  assert.deepEqual(sections.map((s) => s.tier), ['easy', 'medium', 'advanced']);
+  assert.deepEqual(sections[0].courses.map((c) => c.id), ['e1', 'e2']);
+  assert.deepEqual(sections[1].courses.map((c) => c.id), ['m1']);
+  assert.deepEqual(sections[2].courses.map((c) => c.id), ['a1']);
 });

@@ -2,6 +2,7 @@ import { apiClient } from './client';
 import type { ApiResponse } from '../types/auth';
 import type {
   AdminAnalyticsData,
+  ContentRecommendationsBundle,
   LearningPathBundle,
   MlModelMetrics,
   MlPrediction,
@@ -91,5 +92,10 @@ export async function fetchStudentAnalytics(): Promise<StudentAnalyticsData> {
 
 export async function fetchAdminAnalytics(): Promise<AdminAnalyticsData> {
   const res = await apiClient.get<ApiResponse<AdminAnalyticsData>>('/analytics/admin');
+  return res.data.data;
+}
+
+export async function fetchContentRecommendations(): Promise<ContentRecommendationsBundle> {
+  const res = await apiClient.get<ApiResponse<ContentRecommendationsBundle>>('/ai/content-recommendations');
   return res.data.data;
 }

@@ -169,15 +169,24 @@ export function AiLearningPathPage() {
           <p className="text-sm mt-1.5 max-w-2xl ui-text-secondary">{readiness.actionHint}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRegenerate}
-          disabled={generating}
-          className="gradient-accent-btn px-4 py-2.5 text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`} />
-          <span>{generating ? 'Running ML Pipeline...' : 'Recompute ML Path'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            to="/student/recommendations"
+            className="ui-btn-outline px-4 py-2.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 ui-text-accent" />
+            <span>Personalized Content Hub</span>
+          </Link>
+          <button
+            type="button"
+            onClick={handleRegenerate}
+            disabled={generating}
+            className="gradient-accent-btn px-4 py-2.5 text-xs font-semibold rounded-lg flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`} />
+            <span>{generating ? 'Running ML Pipeline...' : 'Recompute ML Path'}</span>
+          </button>
+        </div>
       </section>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

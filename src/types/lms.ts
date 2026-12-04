@@ -1,13 +1,38 @@
 import type { NotificationItem } from './auth';
 import type { CodingProblem } from './platform';
 
+export interface FinalAssessmentConfig {
+  mock_quiz: {
+    enabled: boolean;
+    question_count: number;
+    passing_score: number;
+    time_limit_minutes: number;
+    difficulty_distribution?: Record<string, number>;
+    topic_distribution?: string;
+  };
+  mock_coding: {
+    enabled: boolean;
+    problem_count: number;
+    passing_score: number;
+    problem_ids?: string[];
+  };
+  ai_interview: {
+    enabled: boolean;
+    question_count: number;
+    passing_score: number;
+  };
+  certificate_enabled: boolean;
+}
+
 export interface Course {
   id: string;
   title: string;
   slug: string;
+  short_description?: string;
   description: string;
   category: string;
   difficulty: string;
+  difficulty_tier?: 'easy' | 'medium' | 'advanced';
   instructor: string;
   managed_by?: string;
   manager_name?: string;
@@ -16,19 +41,45 @@ export interface Course {
   license_type?: string;
   originality_attested?: boolean;
   skills?: string[];
+  learning_objectives?: string[];
+  prerequisites?: string[];
+  final_assessment_config?: FinalAssessmentConfig;
   duration_hours?: number;
+  banner_url?: string;
   cover_image_url?: string;
+  thumbnail_url?: string;
   banner_theme?: string;
+  display_order?: number;
+  status?: 'published' | 'draft';
   is_published: boolean;
   is_demo?: boolean;
   modules_count?: number;
   topics_count?: number;
   quizzes_count?: number;
   coding_labs_count?: number;
+  enrolled_count?: number;
+  rating?: number | null;
+  rating_count?: number;
+  my_rating?: number | null;
   is_enrolled?: boolean;
   progress_percentage?: number;
   created_at: string;
   updated_at?: string;
+}
+
+export interface ModuleCheckpointConfig {
+  mode: 'none' | 'quiz' | 'coding_lab' | 'both';
+  mandatory: boolean;
+  passing_score: number;
+  quiz_id?: string | null;
+  coding_problem_ids?: string[];
+}
+
+export interface ModuleCheckpointStatus extends ModuleCheckpointConfig {
+  unlocked: boolean;
+  quiz_passed: boolean;
+  coding_passed: boolean;
+  passed: boolean;
 }
 
 export interface CourseModule {
@@ -38,12 +89,16 @@ export interface CourseModule {
   title: string;
   description: string;
   order: number;
+  is_mandatory?: boolean;
   is_published?: boolean;
   topic_ids?: string[];
   topic_count?: number;
   completed_topics_count?: number;
   module_quiz?: Quiz | null;
   module_coding_labs?: CodingProblem[];
+  checkpoint_config?: ModuleCheckpointConfig;
+  checkpoint_status?: ModuleCheckpointStatus;
+  is_locked?: boolean;
   is_completed?: boolean;
 }
 
@@ -52,6 +107,34 @@ export interface CourseCategory {
   name: string;
   slug: string;
   description?: string;
+}
+
+export type TopicActivityType =
+  | 'reading'
+  | 'video'
+  | 'pdf'
+  | 'quiz'
+  | 'coding_lab'
+  | 'practice'
+  | 'resource';
+
+export interface TopicActivity {
+  id: string;
+  type: TopicActivityType;
+  title: string;
+  order: number;
+  mandatory: boolean;
+  content?: string;
+  instructions?: string;
+  url?: string;
+  duration_minutes?: number;
+  concept_tag?: string;
+  recommended_timestamp?: string;
+  quiz_id?: string | null;
+  coding_problem_id?: string | null;
+  resource_id?: string | null;
+  passing_score?: number;
+  max_retries?: number;
 }
 
 export interface Topic {
@@ -65,6 +148,8 @@ export interface Topic {
   difficulty: string;
   estimated_minutes: number;
   order: number;
+  is_mandatory?: boolean;
+  activities?: TopicActivity[];
   managed_by?: string;
   manager_name?: string;
   manager_email?: string;
@@ -162,6 +247,26 @@ export interface CourseCompletionAssignment {
   status: string;
 }
 
+export interface FinalAssessmentStage {
+  key: 'final_mock_quiz' | 'final_mock_coding' | 'ai_interview' | 'final_completion' | 'certificate';
+  order: number;
+  title: string;
+  enabled: boolean;
+  status: 'locked' | 'available' | 'completed' | 'skipped';
+  passing_score?: number;
+  best_score?: number | null;
+  attempts_count?: number;
+  sessions_count?: number;
+  passed_count?: number;
+  total_count?: number;
+  mock_test_id?: string | null;
+  problem_ids?: string[];
+  primary_problem_id?: string | null;
+  question_count?: number;
+  credential_code?: string | null;
+  action_url?: string;
+}
+
 export interface CourseDetailData {
   course: Course;
   modules?: CourseModule[];
@@ -178,6 +283,7 @@ export interface CourseDetailData {
   } | null;
   completion_assignment?: CourseCompletionAssignment | null;
   completion_eligibility?: CourseCompletionEligibility;
+  final_assessment_stages?: FinalAssessmentStage[];
   enrollment: {
     _id?: string;
     id?: string;
@@ -192,6 +298,9 @@ export interface CourseDetailData {
     video_completed_topic_ids?: string[];
     quiz_completed_topic_ids?: string[];
     coding_completed_topic_ids?: string[];
+    reading_completed_topic_ids?: string[];
+    completed_activity_ids?: string[];
+    activity_status_map?: Record<string, 'completed' | 'in_progress' | 'failed'>;
     passed_coding_problem_ids?: string[];
     video_watch_progress?: Record<string, number>;
     max_video_speed?: number;
@@ -205,11 +314,30 @@ export interface ProgressHistoryItem {
   category: string;
   difficulty: string;
   banner_theme?: string;
+  banner_url?: string;
+  cover_image_url?: string;
+  thumbnail_url?: string;
+  display_order?: number;
+  modules_count?: number;
+  topics_count?: number;
   progress_percentage: number;
   status: string;
   completed_topics_count: number;
   total_topics_count: number;
   time_spent_minutes: number;
+  current_module_title?: string;
+  current_topic_id?: string | null;
+  current_topic_title?: string | null;
+  next_activity_title?: string | null;
+  next_activity_type?: string | null;
+  completion_assignment?: CourseCompletionAssignment | null;
+  final_assessment_stages?: FinalAssessmentStage[];
+  certificate?: {
+    id?: string;
+    title: string;
+    credential_code: string;
+    issued_at: string;
+  } | null;
   updated_at?: string | null;
 }
 

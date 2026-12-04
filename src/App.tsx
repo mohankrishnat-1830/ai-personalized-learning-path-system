@@ -15,6 +15,7 @@ import { StudentSettingsPage } from './pages/student/StudentSettingsPage';
 import { ExploreCoursesPage } from './pages/student/ExploreCoursesPage';
 import { MyLearningPage } from './pages/student/MyLearningPage';
 import { CourseDetailPage } from './pages/student/CourseDetailPage';
+import { RecommendationsPage } from './pages/student/RecommendationsPage';
 import { QuizRunnerPage } from './pages/student/QuizRunnerPage';
 import { NotificationsPage } from './pages/student/NotificationsPage';
 import { AiLearningPathPage } from './pages/student/AiLearningPathPage';
@@ -35,6 +36,7 @@ import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminStudentsPage } from './pages/admin/AdminStudentsPage';
 import { AdminSecurityPage } from './pages/admin/AdminSecurityPage';
 import { AdminCoursesPage } from './pages/admin/AdminCoursesPage';
+import { AdminCourseBuilderPage } from './pages/admin/AdminCourseBuilderPage';
 import { AdminTopicsPage } from './pages/admin/AdminTopicsPage';
 import { AdminQuizzesPage } from './pages/admin/AdminQuizzesPage';
 import { AdminNotificationsPage } from './pages/admin/AdminNotificationsPage';
@@ -70,6 +72,7 @@ export default function App() {
                   <Route path="settings" element={<StudentSettingsPage />} />
                   <Route path="my-learning" element={<MyLearningPage />} />
                   <Route path="explore-courses" element={<ExploreCoursesPage />} />
+                  <Route path="recommendations" element={<RecommendationsPage />} />
                   <Route path="courses/:courseId" element={<CourseDetailPage />} />
                   <Route path="quizzes/:quizId" element={<QuizRunnerPage />} />
                   <Route path="ai-learning-path" element={<AiLearningPathPage />} />
@@ -103,6 +106,7 @@ export default function App() {
                   <Route path="proctoring" element={<AdminProctoringPage />} />
                   <Route path="students" element={<AdminStudentsPage />} />
                   <Route path="courses" element={<AdminCoursesPage />} />
+                  <Route path="courses/:courseId/builder" element={<AdminCourseBuilderPage />} />
                   <Route path="topics" element={<AdminTopicsPage />} />
                   <Route path="quizzes" element={<AdminQuizzesPage />} />
                   <Route path="coding-lab" element={<AdminCodingLabPage />} />

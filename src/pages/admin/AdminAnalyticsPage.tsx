@@ -84,6 +84,10 @@ export function AdminAnalyticsPage() {
 
   const {
     kpis,
+    course_summary,
+    module_performance = [],
+    topic_performance_breakdown = [],
+    final_assessment_performance,
     course_breakdown,
     institutional_weak_topics,
     proctoring_breakdown = [],
@@ -168,6 +172,124 @@ export function AdminAnalyticsPage() {
           <div className="text-xs mt-1 ui-text-muted">{kpis.coding_submissions} total submissions</div>
         </div>
       </section>
+
+      {course_summary && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] ui-text-muted">Total Courses</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">{course_summary.total_courses}</div>
+            </div>
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] ui-text-muted">Published / Draft</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">
+                {course_summary.published_courses} / {course_summary.draft_courses}
+              </div>
+            </div>
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] text-emerald-400 font-semibold">Easy Courses</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">{course_summary.by_difficulty.easy}</div>
+            </div>
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] text-amber-400 font-semibold">Medium Courses</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">{course_summary.by_difficulty.medium}</div>
+            </div>
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] text-violet-400 font-semibold">Advanced Courses</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">{course_summary.by_difficulty.advanced}</div>
+            </div>
+            <div className="surface-card rounded-xl p-4">
+              <div className="text-[11px] ui-text-muted">Completion Rate</div>
+              <div className="font-mono-tabular text-xl font-bold mt-1">{course_summary.completion_rate}%</div>
+            </div>
+          </div>
+
+          {final_assessment_performance && (
+            <div className="surface-card rounded-2xl p-5 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+              <div>
+                <div className="ui-text-muted">Final Mock Quiz Avg</div>
+                <div className="font-mono-tabular text-lg font-bold mt-0.5">
+                  {final_assessment_performance.mock_quiz_avg_accuracy}% ({final_assessment_performance.mock_quiz_attempts} runs)
+                </div>
+              </div>
+              <div>
+                <div className="ui-text-muted">Coding Pass Rate</div>
+                <div className="font-mono-tabular text-lg font-bold mt-0.5">
+                  {final_assessment_performance.coding_pass_rate}% ({final_assessment_performance.coding_attempts} runs)
+                </div>
+              </div>
+              <div>
+                <div className="ui-text-muted">AI Interview Avg</div>
+                <div className="font-mono-tabular text-lg font-bold mt-0.5">
+                  {final_assessment_performance.interview_avg_score}% ({final_assessment_performance.interview_completed}/{final_assessment_performance.interview_sessions})
+                </div>
+              </div>
+              <div>
+                <div className="ui-text-muted">Certificates Issued</div>
+                <div className="font-mono-tabular text-lg font-bold mt-0.5">
+                  {final_assessment_performance.certificates_issued}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(module_performance.length > 0 || topic_performance_breakdown.length > 0) && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              <div className="surface-card rounded-2xl p-5">
+                <h2 className="font-display text-base font-bold mb-3">Module Performance (MongoDB)</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="ui-table-head">
+                        <th className="py-2 pr-3">Module</th>
+                        <th className="py-2 pr-3">Course</th>
+                        <th className="py-2 pr-3">Quiz Avg</th>
+                        <th className="py-2 text-right">Completion</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {module_performance.slice(0, 8).map((mp) => (
+                        <tr key={mp.module_id} className="ui-row-divider">
+                          <td className="py-2 pr-3 font-medium">{mp.title}</td>
+                          <td className="py-2 pr-3 ui-text-muted">{mp.course_title}</td>
+                          <td className="py-2 pr-3 font-mono-tabular">{mp.avg_quiz_accuracy}%</td>
+                          <td className="py-2 text-right font-mono-tabular">{mp.completion_rate}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="surface-card rounded-2xl p-5">
+                <h2 className="font-display text-base font-bold mb-3">Topic Performance (MongoDB)</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="ui-table-head">
+                        <th className="py-2 pr-3">Topic</th>
+                        <th className="py-2 pr-3">Attempts</th>
+                        <th className="py-2 pr-3">Learners</th>
+                        <th className="py-2 text-right">Avg Accuracy</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {topic_performance_breakdown.slice(0, 8).map((tp) => (
+                        <tr key={tp.topic_id} className="ui-row-divider">
+                          <td className="py-2 pr-3 font-medium">{tp.topic_title}</td>
+                          <td className="py-2 pr-3 font-mono-tabular">{tp.attempts}</td>
+                          <td className="py-2 pr-3 font-mono-tabular">{tp.learners}</td>
+                          <td className="py-2 text-right font-mono-tabular font-semibold">{tp.avg_accuracy}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <section className="xl:col-span-5 surface-card rounded-2xl p-6">

@@ -1,0 +1,40 @@
+.course-banner {
+  position: relative;
+  overflow: hidden;
+  background-color: #121218;
+}
+
+.course-banner__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.group:hover .course-banner__img,
+.course-banner--interactive:hover .course-banner__img {
+  transform: scale(1.03);
+}
+
+.course-banner__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(9, 9, 11, 0.88) 0%,
+    rgba(9, 9, 11, 0.42) 48%,
+    rgba(9, 9, 11, 0.22) 100%
+  );
+}
+
+.course-banner__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.28;
+}

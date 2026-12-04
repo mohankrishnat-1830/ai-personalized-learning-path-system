@@ -184,10 +184,17 @@ export async function createAdminCourse(payload: {
   category: string;
   difficulty: string;
   banner_theme?: string;
+  short_description?: string;
   description: string;
   duration_hours?: number;
   skills?: string[];
+  learning_objectives?: string[];
+  prerequisites?: string[];
+  banner_url?: string;
   cover_image_url?: string;
+  thumbnail_url?: string;
+  display_order?: number;
+  status?: 'published' | 'draft';
   is_published?: boolean;
   managed_by?: string;
   copyright_owner?: string;

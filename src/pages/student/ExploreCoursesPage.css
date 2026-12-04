@@ -1,19 +1,40 @@
 .explore-courses__diff-tab {
   color: var(--text-muted);
-  background-color: transparent;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .explore-courses__diff-tab--active {
   background-color: var(--surface-card);
   color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
-.explore-courses__meta-divider {
-  border-top: 1px solid var(--border-hairline);
-  color: var(--text-muted);
-}
-
-.explore-courses__subject-header {
+.explore-courses__section-header {
   border-bottom: 1px solid var(--border-hairline);
+}
+
+.explore-courses__carousel {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 0.5rem;
+  scrollbar-width: thin;
+}
+
+.explore-courses__carousel-item {
+  flex: 0 0 85%;
+  scroll-snap-align: start;
+}
+
+@media (min-width: 768px) {
+  .explore-courses__carousel-item {
+    flex: 0 0 calc(50% - 0.625rem);
+  }
+}
+
+@media (min-width: 1280px) {
+  .explore-courses__carousel-item {
+    flex: 0 0 calc(33.333% - 0.85rem);
+  }
 }

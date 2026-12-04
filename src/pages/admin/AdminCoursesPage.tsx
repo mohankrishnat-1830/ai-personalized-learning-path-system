@@ -33,6 +33,7 @@ import {
   reorderAdminModules,
   updateAdminCourse,
   updateAdminModule,
+  uploadCourseMedia,
 } from '../../api/lmsApi';
 import { createAdminCodingProblem, fetchCodingProblems } from '../../api/practiceApi';
 import { extractApiError } from '../../api/client';
@@ -42,9 +43,11 @@ import type { CourseModule, Quiz, ResourceItem, Topic } from '../../types/lms';
 import type { CodingProblem } from '../../types/platform';
 import {
   COURSE_BANNER_THEMES,
+  getDifficultyBadgeMeta,
   normalizeCourseDifficulty,
   resolveCourseBannerStyle,
 } from '../../utils/lms';
+import { CourseBanner } from '../../components/courses/CourseBanner';
 import { formatShortDate } from '../../utils/validation';
 import './AdminCoursesPage.css';
 
@@ -69,6 +72,8 @@ export function AdminCoursesPage() {
   const [durationHours, setDurationHours] = useState(12);
   const [skillsInput, setSkillsInput] = useState('SQL, Relational Modeling, Indexing');
   const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [displayOrder, setDisplayOrder] = useState(1);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [description, setDescription] = useState('');
   const [managedBy, setManagedBy] = useState('');
   const [copyrightOwner, setCopyrightOwner] = useState('CognifyPath Enterprise Learning Inc.');
@@ -181,7 +186,9 @@ export function AdminCoursesPage() {
         banner_theme: bannerTheme,
         duration_hours: durationHours,
         skills,
+        banner_url: coverImageUrl.trim() || undefined,
         cover_image_url: coverImageUrl.trim() || undefined,
+        display_order: displayOrder,
         description: description.trim(),
         managed_by: managedBy || undefined,
         copyright_owner: copyrightOwner.trim() || undefined,
@@ -728,11 +735,42 @@ export function AdminCoursesPage() {
             className="ui-field px-3.5 py-2 text-xs rounded-lg outline-none font-mono-tabular"
           />
           <input
-            type="url"
+            type="number"
+            min={1}
+            aria-label="Display order"
+            value={displayOrder}
+            onChange={(e) => setDisplayOrder(Math.max(1, Number(e.target.value) || 1))}
+            placeholder="Display Order"
+            className="ui-field px-3.5 py-2 text-xs rounded-lg outline-none font-mono-tabular"
+          />
+          <label className="ui-btn-outline px-3.5 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>{uploadingCover ? 'Uploading Banner...' : 'Upload 16:9 Banner Image'}</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setUploadingCover(true);
+                try {
+                  const res = await uploadCourseMedia(file, 'banner');
+                  setCoverImageUrl(res.url);
+                  setStatusMessage('Banner image uploaded and attached.');
+                } catch (err) {
+                  setError(extractApiError(err, 'Unable to upload banner image.'));
+                } finally {
+                  setUploadingCover(false);
+                }
+              }}
+            />
+          </label>
+          <input
+            type="text"
             aria-label="Cover image URL"
             value={coverImageUrl}
             onChange={(e) => setCoverImageUrl(e.target.value)}
-            placeholder="Optional cover image URL"
+            placeholder="Uploaded banner path or URL"
             className="ui-field px-3.5 py-2 text-xs rounded-lg outline-none"
           />
         </div>
@@ -856,18 +894,39 @@ export function AdminCoursesPage() {
                             />
                           </div>
                         ) : (
-                          <div>
-                            <div className="font-medium">
-                              {course.title}
-                              {typeof course.duration_hours === 'number' && course.duration_hours > 0 && (
-                                <span className="ml-2 text-[11px] font-mono-tabular ui-text-muted">
-                                  · {course.duration_hours}h
-                                </span>
-                              )}
+                          <div className="flex items-start gap-3">
+                            <div className="w-24 shrink-0">
+                              <CourseBanner
+                                title={course.title}
+                                category={course.category}
+                                difficulty={course.difficulty}
+                                bannerUrl={course.banner_url || course.cover_image_url}
+                                thumbnailUrl={course.thumbnail_url}
+                                bannerTheme={course.banner_theme}
+                                variant="compact"
+                                showOverlayMeta={false}
+                              />
                             </div>
-                            <div className="text-xs mt-0.5 ui-text-muted">
-                              © {course.copyright_owner || 'CognifyPath Press'} ·{' '}
-                              {course.license_type || 'Institutional License'}
+                            <div className="min-w-0">
+                              <div className="font-medium flex flex-wrap items-center gap-1.5">
+                                <span>{course.title}</span>
+                                <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded surface-subtle ui-text-muted">
+                                  #{course.display_order ?? 1}
+                                </span>
+                                {typeof course.duration_hours === 'number' && course.duration_hours > 0 && (
+                                  <span className="text-[11px] font-mono-tabular ui-text-muted">
+                                    · {course.duration_hours}h
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] mt-0.5 font-mono-tabular ui-text-muted">
+                                {course.modules_count ?? 0} modules · {course.topics_count ?? 0} topics ·{' '}
+                                {course.enrolled_count ?? 0} enrolled
+                              </div>
+                              <div className="text-xs mt-0.5 ui-text-muted">
+                                © {course.copyright_owner || 'CognifyPath Press'} ·{' '}
+                                {course.license_type || 'Institutional License'}
+                              </div>
                             </div>
                           </div>
                         )}
@@ -920,9 +979,14 @@ export function AdminCoursesPage() {
                             />
                           </div>
                         ) : (
-                          <span>
-                            {course.category} · {course.difficulty}
-                          </span>
+                          <div className="space-y-1">
+                            <div>{course.category}</div>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${getDifficultyBadgeMeta(course.difficulty).badgeClass}`}
+                            >
+                              {getDifficultyBadgeMeta(course.difficulty).label}
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-3 text-xs align-top">
@@ -984,13 +1048,19 @@ export function AdminCoursesPage() {
                           </div>
                         ) : (
                           <div className="inline-flex items-center gap-1">
+                            <Link
+                              to={`/admin/courses/${course._id}/builder`}
+                              className="gradient-accent-btn px-2.5 py-1 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <Layers className="w-3 h-3" />
+                              <span>Course Builder</span>
+                            </Link>
                             <button
                               type="button"
                               onClick={() => openModulesManager(course)}
-                              className="gradient-accent-btn px-2.5 py-1 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              className="ui-btn-outline px-2 py-1 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                             >
-                              <Layers className="w-3 h-3" />
-                              <span>A–Z Studio</span>
+                              <span>Quick Studio</span>
                             </button>
                             <button
                               type="button"
