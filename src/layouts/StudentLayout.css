@@ -6,20 +6,23 @@
 .student-shell__sidebar {
   background-color: var(--surface-sidebar);
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(139, 92, 246, 0.14), transparent 38%),
-    radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.09), transparent 38%);
+    radial-gradient(circle at 14% 0%, var(--sidebar-glow-a), transparent 42%),
+    radial-gradient(circle at 92% 10%, var(--sidebar-glow-b), transparent 40%);
   border-right: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
 }
 
 .student-shell__mobile-drawer {
   background-color: var(--surface-sidebar);
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(139, 92, 246, 0.14), transparent 38%),
-    radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.09), transparent 38%);
+    radial-gradient(circle at 14% 0%, var(--sidebar-glow-a), transparent 42%),
+    radial-gradient(circle at 92% 10%, var(--sidebar-glow-b), transparent 40%);
+  border-right: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
 }
 
 .student-shell__backdrop {
-  background-color: rgba(0, 0, 0, 0.72);
+  background-color: rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(4px);
 }
 
@@ -27,19 +30,49 @@
   border-bottom: 1px solid var(--border-sidebar);
 }
 
-.student-shell__section-label {
+.student-shell__portal-pill {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
   color: var(--text-sidebar-muted);
+}
+
+.student-shell__sidebar-search {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar-muted);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.student-shell__sidebar-search:hover {
+  background-color: var(--surface-sidebar-hover);
+  border-color: var(--border-strong);
+  color: var(--text-sidebar);
+}
+
+.student-shell__kbd {
+  background-color: var(--surface-sidebar);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar-section);
+}
+
+.student-shell__section-label {
+  color: var(--text-sidebar-section);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
-.student-shell__section-divider {
-  border-top: 1px solid var(--border-sidebar);
+.student-shell__section-chevron {
+  color: var(--text-sidebar-section);
+}
+
+.student-shell__section-toggle:hover .student-shell__section-label,
+.student-shell__section-toggle:hover .student-shell__section-chevron {
+  color: var(--text-sidebar);
 }
 
 .student-shell__nav-link {
   color: var(--text-sidebar-muted);
-  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .student-shell__nav-link:hover {
@@ -48,8 +81,33 @@
 }
 
 .student-shell__nav-link--active {
-  color: #ffffff;
-  box-shadow: inset 3px 0 0 var(--accent-cyan);
+  color: var(--sidebar-active-text);
+  font-weight: 600;
+}
+
+.student-shell__nav-icon {
+  color: var(--text-sidebar-muted);
+  transition: color 150ms ease;
+}
+
+.student-shell__nav-link:hover .student-shell__nav-icon {
+  color: var(--text-sidebar);
+}
+
+.student-shell__nav-link--active .student-shell__nav-icon {
+  color: var(--sidebar-active-icon);
+}
+
+.student-shell__active-pill {
+  box-shadow:
+    inset 3px 0 0 var(--accent-primary),
+    0 6px 18px -10px color-mix(in srgb, var(--accent-primary) 42%, transparent);
+}
+
+.student-shell__unread-badge {
+  background-color: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--sidebar-active-text);
+  border: 1px solid var(--border-sidebar-active);
 }
 
 .student-shell__collapse-btn {
@@ -64,6 +122,16 @@
 
 .student-shell__sidebar-footer {
   border-top: 1px solid var(--border-sidebar);
+}
+
+.student-shell__user-card {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
+}
+
+.student-shell__user-meta {
+  color: var(--text-sidebar-section);
 }
 
 .student-shell__topbar {
@@ -116,13 +184,6 @@
   background-color: var(--surface-subtle);
 }
 
-.student-shell__integrity-toast {
-  background-color: var(--surface-card);
-  border: 1px solid color-mix(in srgb, var(--accent-amber) 55%, var(--border-hairline));
-  color: var(--text-primary);
-  box-shadow: var(--card-shadow-hover);
-}
-
 .student-shell__avatar-fallback {
   background: var(--accent-gradient);
 }
@@ -132,19 +193,10 @@
   scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
 }
 
-.student-shell__active-pill {
-  box-shadow:
-    inset 3px 0 0 var(--accent-cyan),
-    0 8px 20px -8px rgba(139, 92, 246, 0.42);
-}
-
-.student-shell__section-toggle:hover .student-shell__section-label {
-  color: var(--text-sidebar);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .student-shell__nav-link,
-  .student-shell__collapse-btn {
+  .student-shell__collapse-btn,
+  .student-shell__sidebar-search {
     transition: none !important;
   }
 }

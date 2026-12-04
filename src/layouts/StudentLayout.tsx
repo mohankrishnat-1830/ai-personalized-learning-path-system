@@ -145,12 +145,17 @@ export function StudentLayout() {
     return (
       <div className="flex flex-col h-full relative">
         <div
-          className={`student-shell__brand-bar px-4 py-4 flex items-center ${
-            isDesktopCollapsed ? 'justify-center' : 'justify-between'
+          className={`student-shell__brand-bar px-4 py-3.5 flex items-center ${
+            isDesktopCollapsed ? 'justify-center' : 'justify-between gap-2'
           }`}
         >
           {!isDesktopCollapsed ? (
-            <PortalBrand to="/student/dashboard" inverted />
+            <div className="flex items-center gap-2 min-w-0">
+              <PortalBrand to="/student/dashboard" />
+              <span className="student-shell__portal-pill px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider shrink-0">
+                Student
+              </span>
+            </div>
           ) : (
             <button
               type="button"
@@ -182,26 +187,44 @@ export function StudentLayout() {
           )}
         </div>
 
-        <nav aria-label="Student portal navigation" className="student-shell__nav flex-1 overflow-y-auto px-3 py-3 space-y-2">
+        {!isDesktopCollapsed && (
+          <div className="px-3 pt-3 pb-1">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="student-shell__sidebar-search w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span>Quick search…</span>
+              </span>
+              <kbd className="student-shell__kbd px-1.5 py-0.5 rounded text-[10px] font-mono-tabular">
+                Ctrl K
+              </kbd>
+            </button>
+          </div>
+        )}
+
+        <nav aria-label="Student portal navigation" className="student-shell__nav flex-1 overflow-y-auto px-3 py-2.5 space-y-1">
           {navSections.map((group, groupIdx) => {
             const isSectionCollapsed = !isDesktopCollapsed && Boolean(collapsedSections[group.section]);
             return (
               <div
                 key={group.section}
-                className={groupIdx > 0 && !isDesktopCollapsed ? 'student-shell__section-divider pt-2.5' : ''}
+                className={groupIdx > 0 && !isDesktopCollapsed ? 'pt-3' : ''}
               >
                 {!isDesktopCollapsed && (
                   <button
                     type="button"
                     onClick={() => toggleSection(group.section)}
                     aria-expanded={!isSectionCollapsed}
-                    className="student-shell__section-toggle w-full px-2.5 pb-1.5 pt-0.5 flex items-center justify-between text-[10px] font-bold cursor-pointer"
+                    className="student-shell__section-toggle w-full px-3 pb-1.5 pt-0.5 flex items-center justify-between text-[10px] font-bold cursor-pointer"
                   >
                     <span className="student-shell__section-label">{group.section}</span>
                     <motion.span
                       animate={{ rotate: isSectionCollapsed ? -90 : 0 }}
                       transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18 }}
-                      className="text-slate-500"
+                      className="student-shell__section-chevron"
                     >
                       <ChevronDown className="w-3 h-3" />
                     </motion.span>
@@ -227,7 +250,7 @@ export function StudentLayout() {
                             title={isDesktopCollapsed ? item.label : undefined}
                             onClick={() => setMobileOpen(false)}
                             className={`student-shell__nav-link relative flex items-center ${
-                              isDesktopCollapsed ? 'justify-center px-2 py-2' : 'gap-2.5 px-2.5 py-1.5'
+                              isDesktopCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
                             } rounded-xl text-[13px] font-medium whitespace-nowrap ${
                               isActive ? 'student-shell__nav-link--active' : ''
                             }`}
@@ -245,23 +268,15 @@ export function StudentLayout() {
                               whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
                               transition={{ duration: 0.14 }}
                               className={`relative z-10 flex items-center w-full ${
-                                isDesktopCollapsed ? 'justify-center' : 'gap-2.5'
+                                isDesktopCollapsed ? 'justify-center' : 'gap-3'
                               }`}
                             >
-                              <span
-                                className={`student-shell__icon-badge w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                                  isActive
-                                    ? 'bg-white/15 text-white shadow-sm'
-                                    : 'bg-white/[0.04] text-slate-400 group-hover:text-white'
-                                }`}
-                              >
-                                <Icon className="w-3.5 h-3.5" />
-                              </span>
+                              <Icon className="student-shell__nav-icon w-4 h-4 shrink-0" />
                               {!isDesktopCollapsed && (
                                 <span className="truncate flex-1 flex items-center justify-between gap-2">
                                   <span className="truncate">{item.label}</span>
                                   {item.to === '/student/mail' && unreadMail > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-teal-500/20 font-mono-tabular text-[10px] font-bold text-teal-200">
+                                    <span className="student-shell__unread-badge px-1.5 py-0.5 rounded-md font-mono-tabular text-[10px] font-bold">
                                       {unreadMail}
                                     </span>
                                   )}
@@ -280,6 +295,21 @@ export function StudentLayout() {
         </nav>
 
         <div className="student-shell__sidebar-footer p-3 space-y-1.5">
+          {!isDesktopCollapsed && (
+            <NavLink
+              to="/student/settings"
+              onClick={() => setMobileOpen(false)}
+              className="student-shell__user-card px-2.5 py-2 rounded-xl flex items-center gap-2.5 hover:opacity-95 transition-opacity"
+            >
+              <StudentAvatar name={user?.full_name} avatarUrl={user?.avatar_url} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold truncate">{user?.full_name || 'Student'}</div>
+                <div className="student-shell__user-meta text-[10px] truncate">
+                  {user?.department || 'Academic Workspace'}
+                </div>
+              </div>
+            </NavLink>
+          )}
           {isDesktopCollapsed && (
             <button
               type="button"
@@ -297,7 +327,7 @@ export function StudentLayout() {
             title={isDesktopCollapsed ? 'Sign Out' : undefined}
             className={`student-shell__nav-link w-full flex items-center ${
               isDesktopCollapsed ? 'justify-center px-2' : 'gap-3 px-3'
-            } py-2 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap`}
+            } py-2 rounded-xl text-[13px] font-medium cursor-pointer whitespace-nowrap`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
             {!isDesktopCollapsed && <span>Sign Out</span>}

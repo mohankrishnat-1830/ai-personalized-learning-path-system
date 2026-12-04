@@ -14,5 +14,5 @@
 
 .portal-brand__mark {
   background: var(--accent-gradient);
-  box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.55);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent-primary) 42%, transparent);
 }

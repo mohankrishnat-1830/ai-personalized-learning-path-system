@@ -6,20 +6,23 @@
 .admin-shell__sidebar {
   background-color: var(--surface-sidebar);
   background-image:
-    radial-gradient(circle at 20% 0%, rgba(139, 92, 246, 0.14), transparent 38%),
-    radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.09), transparent 38%);
+    radial-gradient(circle at 14% 0%, var(--sidebar-glow-a), transparent 42%),
+    radial-gradient(circle at 92% 10%, var(--sidebar-glow-b), transparent 40%);
   border-right: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
 }
 
 .admin-shell__mobile-drawer {
   background-color: var(--surface-sidebar);
   background-image:
-    radial-gradient(circle at 20% 0%, rgba(139, 92, 246, 0.14), transparent 38%),
-    radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.09), transparent 38%);
+    radial-gradient(circle at 14% 0%, var(--sidebar-glow-a), transparent 42%),
+    radial-gradient(circle at 92% 10%, var(--sidebar-glow-b), transparent 40%);
+  border-right: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
 }
 
 .admin-shell__backdrop {
-  background-color: rgba(0, 0, 0, 0.72);
+  background-color: rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(4px);
 }
 
@@ -28,22 +31,52 @@
 }
 
 .admin-shell__role-caption {
-  color: var(--accent-cyan);
+  color: var(--sidebar-active-icon);
+}
+
+.admin-shell__rbac-pill {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar-muted);
+}
+
+.admin-shell__sidebar-search {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar-muted);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.admin-shell__sidebar-search:hover {
+  background-color: var(--surface-sidebar-hover);
+  border-color: var(--border-strong);
+  color: var(--text-sidebar);
+}
+
+.admin-shell__kbd {
+  background-color: var(--surface-sidebar);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar-section);
 }
 
 .admin-shell__section-label {
-  color: var(--text-sidebar-muted);
+  color: var(--text-sidebar-section);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
-.admin-shell__section-divider {
-  border-top: 1px solid var(--border-sidebar);
+.admin-shell__section-chevron {
+  color: var(--text-sidebar-section);
+}
+
+.admin-shell__section-toggle:hover .admin-shell__section-label,
+.admin-shell__section-toggle:hover .admin-shell__section-chevron {
+  color: var(--text-sidebar);
 }
 
 .admin-shell__nav-link {
   color: var(--text-sidebar-muted);
-  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .admin-shell__nav-link:hover {
@@ -52,8 +85,33 @@
 }
 
 .admin-shell__nav-link--active {
-  color: #ffffff;
-  box-shadow: inset 3px 0 0 var(--accent-cyan);
+  color: var(--sidebar-active-text);
+  font-weight: 600;
+}
+
+.admin-shell__nav-icon {
+  color: var(--text-sidebar-muted);
+  transition: color 150ms ease;
+}
+
+.admin-shell__nav-link:hover .admin-shell__nav-icon {
+  color: var(--text-sidebar);
+}
+
+.admin-shell__nav-link--active .admin-shell__nav-icon {
+  color: var(--sidebar-active-icon);
+}
+
+.admin-shell__active-pill {
+  box-shadow:
+    inset 3px 0 0 var(--accent-primary),
+    0 6px 18px -10px color-mix(in srgb, var(--accent-primary) 42%, transparent);
+}
+
+.admin-shell__unread-badge {
+  background-color: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--sidebar-active-text);
+  border: 1px solid var(--border-sidebar-active);
 }
 
 .admin-shell__collapse-btn {
@@ -68,6 +126,16 @@
 
 .admin-shell__sidebar-footer {
   border-top: 1px solid var(--border-sidebar);
+}
+
+.admin-shell__user-card {
+  background-color: var(--surface-sidebar-elevated);
+  border: 1px solid var(--border-sidebar);
+  color: var(--text-sidebar);
+}
+
+.admin-shell__user-meta {
+  color: var(--text-sidebar-section);
 }
 
 .admin-shell__topbar {
@@ -123,19 +191,10 @@
   scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
 }
 
-.admin-shell__active-pill {
-  box-shadow:
-    inset 3px 0 0 var(--accent-cyan),
-    0 8px 20px -8px rgba(139, 92, 246, 0.42);
-}
-
-.admin-shell__section-toggle:hover .admin-shell__section-label {
-  color: var(--text-sidebar);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .admin-shell__nav-link,
-  .admin-shell__collapse-btn {
+  .admin-shell__collapse-btn,
+  .admin-shell__sidebar-search {
     transition: none !important;
   }
 }

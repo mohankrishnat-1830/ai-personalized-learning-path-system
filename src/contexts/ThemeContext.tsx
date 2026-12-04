@@ -27,7 +27,7 @@ export const THEME_OPTIONS: Array<{ id: ThemeMode; label: string; description: s
   {
     id: 'adaptive',
     label: 'Enterprise Adaptive',
-    description: 'Obsidian navigation sidebar paired with bright daylight reading surfaces',
+    description: 'Clean daylight surfaces with matching theme-adaptive navigation sidebar',
   },
   {
     id: 'custom',
