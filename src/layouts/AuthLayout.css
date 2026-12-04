@@ -29,28 +29,28 @@
 }
 
 .auth-layout__showcase {
-  background-color: #090f1d;
+  background-color: #0b0b0f;
 }
 
 .auth-layout__showcase-fallback {
   background:
     linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(135deg, #090f1d 0%, #172554 54%, #0f4c5c 100%);
+    linear-gradient(135deg, #0b0b0f 0%, #1e1b4b 54%, #164e63 100%);
   background-size: 28px 28px, 28px 28px, 100% 100%;
 }
 
 .auth-layout__scrim {
   background: linear-gradient(
     to top,
-    rgba(9, 15, 29, 0.96) 0%,
-    rgba(9, 15, 29, 0.62) 48%,
-    rgba(9, 15, 29, 0.28) 100%
+    rgba(9, 9, 11, 0.96) 0%,
+    rgba(9, 9, 11, 0.62) 48%,
+    rgba(9, 9, 11, 0.28) 100%
   );
 }
 
 .auth-layout__kicker {
-  color: #5eead4;
+  color: #67e8f9;
 }
 
 .auth-layout__form-stage {

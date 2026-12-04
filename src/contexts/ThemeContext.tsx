@@ -50,22 +50,22 @@ function readStoredThemePrefs(): {
   customBase: CustomSurfaceBase;
 } {
   if (typeof window === 'undefined') {
-    return { theme: 'dark', customAccent: '#3b82f6', customSecondary: '#10b981', customBase: 'dark' };
+    return { theme: 'dark', customAccent: '#6366f1', customSecondary: '#8b5cf6', customBase: 'dark' };
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { theme: 'dark', customAccent: '#3b82f6', customSecondary: '#10b981', customBase: 'dark' };
+      return { theme: 'dark', customAccent: '#6366f1', customSecondary: '#8b5cf6', customBase: 'dark' };
     }
     const parsed = JSON.parse(raw) as Record<string, string>;
     return {
       theme: normalizeThemeMode(parsed.theme),
-      customAccent: HEX_COLOR_RE.test(parsed.customAccent || '') ? parsed.customAccent : '#3b82f6',
-      customSecondary: HEX_COLOR_RE.test(parsed.customSecondary || '') ? parsed.customSecondary : '#10b981',
+      customAccent: HEX_COLOR_RE.test(parsed.customAccent || '') ? parsed.customAccent : '#6366f1',
+      customSecondary: HEX_COLOR_RE.test(parsed.customSecondary || '') ? parsed.customSecondary : '#8b5cf6',
       customBase: parsed.customBase === 'adaptive' ? 'adaptive' : 'dark',
     };
   } catch {
-    return { theme: 'dark', customAccent: '#3b82f6', customSecondary: '#10b981', customBase: 'dark' };
+    return { theme: 'dark', customAccent: '#6366f1', customSecondary: '#8b5cf6', customBase: 'dark' };
   }
 }
 

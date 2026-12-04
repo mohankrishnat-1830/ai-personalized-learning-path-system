@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
@@ -24,7 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
-  Lock,
+  Sparkles,
   ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -39,18 +39,19 @@ import type { ThemeMode } from '../types/auth';
 import './StudentLayout.css';
 
 const STUDENT_NAV_ITEMS = [
-  { to: '/student/dashboard', label: 'Dashboard', section: 'Workspace', icon: LayoutDashboard },
+  { to: '/student/dashboard', label: 'Dashboard', section: 'Learning', icon: LayoutDashboard },
+  { to: '/student/my-learning', label: 'My Learning', section: 'Learning', icon: BookOpen },
+  { to: '/student/explore-courses', label: 'Explore Courses', section: 'Learning', icon: Compass },
+  { to: '/student/recommendations', label: 'Recommended For You', section: 'Learning', icon: Sparkles },
+  { to: '/student/ai-learning-path', label: 'AI Learning Path', section: 'Learning', icon: Route },
+  { to: '/student/analytics', label: 'Progress Analytics', section: 'Learning', icon: BarChart3 },
+  { to: '/student/coding-lab', label: 'Coding Lab', section: 'Assessments', icon: Code2 },
+  { to: '/student/mock-tests', label: 'Mock Tests', section: 'Assessments', icon: ClipboardCheck },
+  { to: '/student/ai-interview', label: 'AI Interview', section: 'Assessments', icon: Mic },
+  { to: '/student/proctoring-policy', label: 'Exam Integrity', section: 'Assessments', icon: ShieldCheck },
   { to: '/student/mail', label: 'Mail', section: 'Workspace', icon: Mail },
   { to: '/student/calendar', label: 'Calendar', section: 'Workspace', icon: Calendar },
   { to: '/student/notes', label: 'Notes', section: 'Workspace', icon: StickyNote },
-  { to: '/student/my-learning', label: 'My Learning', section: 'Learning', icon: BookOpen },
-  { to: '/student/explore-courses', label: 'Explore Courses', section: 'Learning', icon: Compass },
-  { to: '/student/ai-learning-path', label: 'AI Learning Path', section: 'Learning', icon: Route },
-  { to: '/student/analytics', label: 'Analytics', section: 'Learning', icon: BarChart3 },
-  { to: '/student/coding-lab', label: 'Coding Lab', section: 'Practice & Labs', icon: Code2 },
-  { to: '/student/mock-tests', label: 'Mock Tests', section: 'Practice & Labs', icon: ClipboardCheck },
-  { to: '/student/ai-interview', label: 'AI Interview', section: 'Practice & Labs', icon: Mic },
-  { to: '/student/proctoring-policy', label: 'Exam Integrity', section: 'Practice & Labs', icon: ShieldCheck },
   { to: '/student/study-groups', label: 'Study Cohorts', section: 'Community & Career', icon: MessagesSquare },
   { to: '/student/events', label: 'Events', section: 'Community & Career', icon: CalendarDays },
   { to: '/student/portfolio', label: 'Portfolio', section: 'Community & Career', icon: Briefcase },
@@ -77,79 +78,19 @@ export function StudentLayout() {
   const [unreadMail, setUnreadMail] = useState(0);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const prefersReducedMotion = useReducedMotion();
-  const [copyToast, setCopyToast] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
-  const triggerIntegrityToast = useCallback((msg: string) => {
-    setCopyToast(msg);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setCopyToast(null);
-    }, 3200);
-  }, []);
-
-  // Enforce global Copy / Cut / Paste / Context-Menu / Drag-Drop restrictions across Student Portal
+  // Copy/paste is NOT restricted globally. Clipboard lockdown is enforced only inside
+  // proctored assessments (quizzes, coding labs, mock tests, AI interview) by AssessmentProctorShell.
   useEffect(() => {
-    const onCopy = (e: ClipboardEvent) => {
-      e.preventDefault();
-      triggerIntegrityToast('Copy is restricted across the Student Portal for academic integrity.');
-    };
-    const onCut = (e: ClipboardEvent) => {
-      e.preventDefault();
-      triggerIntegrityToast('Cut is restricted across the Student Portal for academic integrity.');
-    };
-    const onPaste = (e: ClipboardEvent) => {
-      e.preventDefault();
-      triggerIntegrityToast('Paste is disabled across quizzes, coding labs, and student workspaces.');
-    };
-    const onDrop = (e: DragEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) {
-        e.preventDefault();
-        triggerIntegrityToast('Drag-and-drop text injection is restricted in the Student Portal.');
-      }
-    };
-    const onContextMenu = (e: MouseEvent) => {
-      e.preventDefault();
-      triggerIntegrityToast('Context menu is restricted inside the Student Portal.');
-    };
     const onKeyDown = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
-        return;
-      }
-      const isClipboardShortcut =
-        ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'u'].includes(key)) ||
-        (e.shiftKey && e.key === 'Insert') ||
-        ((e.ctrlKey || e.metaKey) && e.key === 'Insert');
-      if (isClipboardShortcut) {
-        e.preventDefault();
-        triggerIntegrityToast(
-          `Clipboard shortcut (${e.ctrlKey || e.metaKey ? 'Ctrl/Cmd+' : ''}${e.key.toUpperCase()}) is disabled across the Student Portal.`,
-        );
       }
     };
-
-    document.addEventListener('copy', onCopy, true);
-    document.addEventListener('cut', onCut, true);
-    document.addEventListener('paste', onPaste, true);
-    document.addEventListener('drop', onDrop, true);
-    document.addEventListener('contextmenu', onContextMenu, true);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('copy', onCopy, true);
-      document.removeEventListener('cut', onCut, true);
-      document.removeEventListener('paste', onPaste, true);
-      document.removeEventListener('drop', onDrop, true);
-      document.removeEventListener('contextmenu', onContextMenu, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
-  }, [triggerIntegrityToast]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -339,12 +280,6 @@ export function StudentLayout() {
         </nav>
 
         <div className="student-shell__sidebar-footer p-3 space-y-1.5">
-          {!isDesktopCollapsed && (
-            <div className="px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center gap-2 text-[11px] text-slate-300">
-              <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="truncate">Clipboard Guard Active</span>
-            </div>
-          )}
           {isDesktopCollapsed && (
             <button
               type="button"
@@ -373,7 +308,7 @@ export function StudentLayout() {
   };
 
   return (
-    <div className="student-shell student-portal-protected min-h-screen flex">
+    <div className="student-shell min-h-screen flex">
       <aside
         className={`student-shell__sidebar hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 z-30 transition-[width] duration-200 ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-[260px]'
@@ -469,24 +404,9 @@ export function StudentLayout() {
 
         <footer className="px-4 sm:px-8 py-3.5 text-[11px] ui-text-muted border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 max-w-[1400px] w-full mx-auto">
           <span>© 2026 CognifyPath Enterprise Learning · Protected Institutional Content (Redistribution Prohibited)</span>
-          <span>DPDP / GDPR / FERPA Compliant · Copy-Paste Guarded</span>
+          <span>DPDP / GDPR / FERPA Compliant · Assessments are proctored</span>
         </footer>
       </div>
-
-      <AnimatePresence>
-        {copyToast && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-            role="status"
-            className="student-shell__integrity-toast fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl text-xs font-medium flex items-center gap-2.5 max-w-sm"
-          >
-            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>{copyToast}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       <CommandPalette items={COMMAND_ITEMS} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
