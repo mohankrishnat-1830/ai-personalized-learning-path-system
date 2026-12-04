@@ -294,13 +294,54 @@ export async function createAdminInterviewQuestion(payload: {
   category: string;
   difficulty: string;
   expected_keywords: string[];
+  course_id?: string | null;
+  reference_answer?: string;
 }): Promise<InterviewQuestionItem> {
   const res = await apiClient.post<ApiResponse<{ question: RawDoc }>>('/admin/interviews', payload);
   return normalizeId(res.data.data.question) as unknown as InterviewQuestionItem;
 }
 
+export async function updateAdminInterviewQuestion(
+  questionId: string,
+  payload: Partial<{
+    prompt: string;
+    category: string;
+    difficulty: string;
+    expected_keywords: string[];
+    course_id: string | null;
+    reference_answer: string;
+  }>,
+): Promise<InterviewQuestionItem> {
+  const res = await apiClient.put<ApiResponse<{ question: RawDoc }>>(
+    `/admin/interviews/${questionId}`,
+    payload,
+  );
+  return normalizeId(res.data.data.question) as unknown as InterviewQuestionItem;
+}
+
 export async function deleteAdminInterviewQuestion(questionId: string): Promise<void> {
   await apiClient.delete(`/admin/interviews/${questionId}`);
+}
+
+export interface AdminInterviewTrigger {
+  id: string;
+  user_id: string;
+  student_name?: string;
+  student_email?: string;
+  course_id?: string;
+  course_title?: string;
+  assigned_by?: string;
+  status: string;
+  created_at?: string;
+}
+
+export async function fetchAdminInterviewTriggers(): Promise<AdminInterviewTrigger[]> {
+  const res = await apiClient.get<ApiResponse<{ triggers: RawDoc[] }>>('/admin/interviews/triggers');
+  return res.data.data.triggers.map((t) => normalizeId(t) as unknown as AdminInterviewTrigger);
+}
+
+export async function deleteAdminInterviewTrigger(triggerId: string): Promise<void> {
+  await apiClient.delete(`/admin/interviews/triggers/${triggerId}`);
 }
 
 export interface AdminInterviewSession extends InterviewSession {

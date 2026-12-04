@@ -517,3 +517,45 @@ def test_coding_lab_normalization_full_admin_edit_and_sql_comments(ctx):
     sql_data = sql_res.get_json()["data"]
     assert sql_data["ok"] is True
     assert sql_data["rows"] == [["a;b"]]
+
+
+def test_admin_interview_legacy_normalization_update_and_triggers(ctx):
+    c, db = ctx["client"], ctx["db"]
+
+    legacy_q = db.interview_questions.insert_one(
+        {
+            "question": "Explain consistency vs availability trade-offs in distributed databases.",
+            "category": "System Design",
+            "difficulty": "intermediate",
+            "reference_answer": "CAP theorem trade-offs under network partitions.",
+        }
+    )
+    qid = str(legacy_q.inserted_id)
+
+    list_res = c.get("/api/v1/admin/interviews", headers=ctx["admin"])
+    assert list_res.status_code == 200
+    items = list_res.get_json()["data"]["questions"]
+    found = next(q for q in items if q["id"] == qid)
+    assert found["prompt"].startswith("Explain consistency vs availability")
+    assert found["difficulty"] == "Intermediate"
+    assert isinstance(found["expected_keywords"], list)
+
+    upd_res = c.put(
+        f"/api/v1/admin/interviews/{qid}",
+        json={
+            "prompt": "Explain CAP theorem consistency vs availability under partitions.",
+            "difficulty": "Advanced",
+            "expected_keywords": ["CAP", "partition tolerance", "consistency"],
+            "course_id": ctx["course_id"],
+        },
+        headers=ctx["admin"],
+    )
+    assert upd_res.status_code == 200
+    upd_q = upd_res.get_json()["data"]["question"]
+    assert upd_q["difficulty"] == "Advanced"
+    assert "CAP" in upd_q["expected_keywords"]
+    assert upd_q["course_title"] == "Algorithms Track"
+
+    trig_res = c.get("/api/v1/admin/interviews/triggers", headers=ctx["admin"])
+    assert trig_res.status_code == 200
+    assert isinstance(trig_res.get_json()["data"]["triggers"], list)

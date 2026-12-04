@@ -538,9 +538,13 @@ export interface InterviewQuestionItem {
   id?: string;
   question_id?: string;
   prompt: string;
+  question?: string;
   category: string;
   difficulty: string;
   expected_keywords: string[];
+  course_id?: string | null;
+  course_title?: string;
+  reference_answer?: string;
   is_ai_followup?: boolean;
 }
 

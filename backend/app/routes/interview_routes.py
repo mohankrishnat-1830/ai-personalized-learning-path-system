@@ -20,6 +20,45 @@ from app.utils.validators import parse_object_id
 interview_bp = Blueprint("interviews", __name__)
 
 
+def _normalize_interview_difficulty(value: object) -> str:
+    raw = str(value or "Intermediate").strip()
+    low = raw.lower()
+    if low in ("beginner", "easy"):
+        return "Beginner"
+    if low in ("intermediate", "medium", "moderate"):
+        return "Intermediate"
+    if low in ("advanced", "hard"):
+        return "Advanced"
+    return raw[:30] or "Intermediate"
+
+
+def _normalize_interview_question(doc: dict, courses_by_id: dict[str, str] | None = None) -> dict:
+    s = serialize_doc(doc)
+    if "_id" in s and "id" not in s:
+        s["id"] = str(s["_id"])
+    elif "id" in s and "_id" not in s:
+        s["_id"] = str(s["id"])
+
+    prompt_text = str(s.get("prompt") or s.get("question") or "").strip()
+    s["prompt"] = prompt_text or "Technical concept discussion prompt"
+    s["category"] = str(s.get("category") or "Technical").strip() or "Technical"
+    s["difficulty"] = _normalize_interview_difficulty(s.get("difficulty"))
+
+    raw_kw = s.get("expected_keywords")
+    if isinstance(raw_kw, str):
+        s["expected_keywords"] = [k.strip() for k in raw_kw.split(",") if k.strip()]
+    elif isinstance(raw_kw, list):
+        s["expected_keywords"] = [str(k).strip() for k in raw_kw if str(k).strip()]
+    else:
+        s["expected_keywords"] = []
+
+    cid_str = str(s.get("course_id") or "")
+    s["course_id"] = cid_str or None
+    if courses_by_id is not None and cid_str:
+        s["course_title"] = s.get("course_title") or courses_by_id.get(cid_str, "")
+    return s
+
+
 @interview_bp.get("/interviews/sessions")
 @jwt_required
 @roles_required("student")
@@ -120,17 +159,19 @@ def start_interview_session():
     if tailored and course_doc:
         questions_payload = tailored
     elif q_docs:
-        questions_payload = [
-            {
-                "question_id": str(q["_id"]),
-                "prompt": q.get("prompt"),
-                "category": q.get("category", category),
-                "difficulty": difficulty or q.get("difficulty", "Intermediate"),
-                "expected_keywords": q.get("expected_keywords", []),
-                "is_ai_followup": False,
-            }
-            for q in q_docs
-        ]
+        questions_payload = []
+        for q in q_docs:
+            nq = _normalize_interview_question(q)
+            questions_payload.append(
+                {
+                    "question_id": str(q["_id"]),
+                    "prompt": nq["prompt"],
+                    "category": nq["category"] or category,
+                    "difficulty": difficulty or nq["difficulty"],
+                    "expected_keywords": nq["expected_keywords"],
+                    "is_ai_followup": False,
+                }
+            )
         if tailored and len(questions_payload) > 1:
             questions_payload[-1] = tailored[0]
     elif tailored:
@@ -421,8 +462,9 @@ def submit_interview_answer(session_id: str):
 @roles_required("instructor", "admin", "super_admin")
 def admin_list_interview_questions():
     db = get_db()
+    courses_by_id = {str(c["_id"]): c.get("title", "") for c in db.courses.find({}, {"title": 1})}
     questions = [
-        serialize_doc(doc)
+        _normalize_interview_question(doc, courses_by_id)
         for doc in db.interview_questions.find({}).sort("created_at", DESCENDING)
     ]
     return success_response(data={"questions": questions}, message="Interview question bank loaded.")
@@ -433,9 +475,9 @@ def admin_list_interview_questions():
 @roles_required("instructor", "admin", "super_admin")
 def admin_create_interview_question():
     body = request.get_json(silent=True) or {}
-    prompt = str(body.get("prompt", "")).strip()
-    category = str(body.get("category", "Technical")).strip()
-    difficulty = str(body.get("difficulty", "Intermediate")).strip()
+    prompt = str(body.get("prompt") or body.get("question") or "").strip()
+    category = str(body.get("category", "Technical")).strip() or "Technical"
+    difficulty = _normalize_interview_difficulty(body.get("difficulty", "Intermediate"))
     keywords = body.get("expected_keywords", [])
     if isinstance(keywords, str):
         keywords = [k.strip() for k in keywords.split(",") if k.strip()]
@@ -444,18 +486,76 @@ def admin_create_interview_question():
         return error_response("Interview prompt must be at least 8 characters.", status=400, code="VALIDATION_ERROR")
 
     db = get_db()
+    course_oid = parse_object_id(str(body.get("course_id", ""))) if body.get("course_id") else None
+    course_doc = db.courses.find_one({"_id": course_oid}, {"title": 1}) if course_oid else None
     now = utc_now()
     doc = {
         "prompt": prompt[:600],
         "category": category[:50],
-        "difficulty": difficulty[:30],
+        "difficulty": difficulty,
+        "course_id": course_oid,
+        "course_title": (course_doc or {}).get("title", ""),
+        "reference_answer": str(body.get("reference_answer", "")).strip()[:1000],
         "expected_keywords": [str(k).strip()[:50] for k in keywords[:10] if str(k).strip()],
         "is_demo": False,
+        "created_by": g.current_user["id"],
         "created_at": now,
+        "updated_at": now,
     }
     res = db.interview_questions.insert_one(doc)
     doc["_id"] = res.inserted_id
-    return success_response(data={"question": serialize_doc(doc)}, message="Interview question created.", status=201)
+    return success_response(
+        data={"question": _normalize_interview_question(doc)},
+        message="Interview question created.",
+        status=201,
+    )
+
+
+@interview_bp.put("/admin/interviews/<question_id>")
+@jwt_required
+@roles_required("instructor", "admin", "super_admin")
+def admin_update_interview_question(question_id: str):
+    qoid = parse_object_id(question_id)
+    if qoid is None:
+        return error_response("Invalid question ID.", status=400, code="INVALID_ID")
+
+    db = get_db()
+    existing = db.interview_questions.find_one({"_id": qoid})
+    if not existing:
+        return error_response("Interview question not found.", status=404, code="NOT_FOUND")
+
+    body = request.get_json(silent=True) or {}
+    updates: dict = {"updated_at": utc_now()}
+    if "prompt" in body or "question" in body:
+        prompt = str(body.get("prompt") or body.get("question") or "").strip()
+        if len(prompt) < 8:
+            return error_response("Interview prompt must be at least 8 characters.", status=400, code="VALIDATION_ERROR")
+        updates["prompt"] = prompt[:600]
+    if "category" in body:
+        updates["category"] = (str(body["category"]).strip() or "Technical")[:50]
+    if "difficulty" in body:
+        updates["difficulty"] = _normalize_interview_difficulty(body["difficulty"])
+    if "expected_keywords" in body:
+        raw_kw = body["expected_keywords"]
+        if isinstance(raw_kw, str):
+            raw_kw = [k.strip() for k in raw_kw.split(",") if k.strip()]
+        elif not isinstance(raw_kw, list):
+            raw_kw = []
+        updates["expected_keywords"] = [str(k).strip()[:50] for k in raw_kw[:10] if str(k).strip()]
+    if "reference_answer" in body:
+        updates["reference_answer"] = str(body["reference_answer"] or "").strip()[:1000]
+    if "course_id" in body:
+        coid = parse_object_id(str(body.get("course_id") or "")) if body.get("course_id") else None
+        cdoc = db.courses.find_one({"_id": coid}, {"title": 1}) if coid else None
+        updates["course_id"] = coid
+        updates["course_title"] = (cdoc or {}).get("title", "")
+
+    db.interview_questions.update_one({"_id": qoid}, {"$set": updates})
+    updated = db.interview_questions.find_one({"_id": qoid})
+    return success_response(
+        data={"question": _normalize_interview_question(updated)},
+        message="Interview question updated.",
+    )
 
 
 @interview_bp.delete("/admin/interviews/<question_id>")
@@ -486,11 +586,54 @@ def admin_list_interview_sessions():
     sessions = []
     for doc in db.interview_sessions.find(query).sort("created_at", DESCENDING).limit(100):
         item = serialize_doc(doc)
+        if "_id" in item and "id" not in item:
+            item["id"] = str(item["_id"])
         student = db.users.find_one({"_id": doc.get("user_id")}, {"full_name": 1, "email": 1})
         item["student_name"] = (student or {}).get("full_name", "Student")
         item["student_email"] = (student or {}).get("email", "")
+        if isinstance(item.get("conversation"), list):
+            item["conversation"] = [
+                {
+                    **turn,
+                    "text": turn.get("text") or "",
+                }
+                for turn in item["conversation"]
+                if isinstance(turn, dict)
+            ]
         sessions.append(item)
     return success_response(data={"sessions": sessions}, message="Interview sessions loaded for review.")
+
+
+@interview_bp.get("/admin/interviews/triggers")
+@jwt_required
+@roles_required("instructor", "admin", "super_admin")
+def admin_list_interview_triggers():
+    """List course-completion and manual interview triggers for administrative visibility."""
+    db = get_db()
+    triggers = []
+    for doc in db.interview_triggers.find({}).sort("created_at", DESCENDING).limit(50):
+        item = serialize_doc(doc)
+        if "_id" in item and "id" not in item:
+            item["id"] = str(item["_id"])
+        student = db.users.find_one({"_id": doc.get("user_id")}, {"full_name": 1, "email": 1})
+        item["student_name"] = (student or {}).get("full_name", "Student")
+        item["student_email"] = (student or {}).get("email", "")
+        triggers.append(item)
+    return success_response(data={"triggers": triggers}, message="Interview triggers loaded.")
+
+
+@interview_bp.delete("/admin/interviews/triggers/<trigger_id>")
+@jwt_required
+@roles_required("instructor", "admin", "super_admin")
+def admin_delete_interview_trigger(trigger_id: str):
+    toid = parse_object_id(trigger_id)
+    if toid is None:
+        return error_response("Invalid trigger ID.", status=400, code="INVALID_ID")
+    db = get_db()
+    res = db.interview_triggers.delete_one({"_id": toid})
+    if res.deleted_count == 0:
+        return error_response("Interview trigger not found.", status=404, code="NOT_FOUND")
+    return success_response(data={"deleted": True, "id": trigger_id}, message="Interview trigger removed.")
 
 
 @interview_bp.post("/admin/interviews/sessions/<session_id>/review")
